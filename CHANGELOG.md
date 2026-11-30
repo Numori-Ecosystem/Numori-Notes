@@ -5,6 +5,8 @@ Notable changes to Numori Notes. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-11-30
+
 ### Added
 
 - **Numbers as you write them**: with the 1.000,50 or 1 000,50 number format,
