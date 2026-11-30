@@ -12,6 +12,12 @@ export function injectInlineStyles() {
     .numori-inline-result { color: #CC2D56; font-style: italic; opacity: 0.75; cursor: pointer; }
     .cm-theme-dark .numori-inline-result,
     .dark .numori-inline-result { color: #FF6188; opacity: 0.7; }
+    .numori-inline-result-text { color: #727072; opacity: 0.8; text-decoration: underline dotted; text-underline-offset: 3px; }
+    .cm-theme-dark .numori-inline-result-text,
+    .dark .numori-inline-result-text { color: #939293; opacity: 0.8; }
+    .numori-sum-source { background-color: rgba(204, 45, 86, 0.07); }
+    .cm-theme-dark .numori-sum-source,
+    .dark .numori-sum-source { background-color: rgba(255, 97, 136, 0.1); }
     .numori-inline-error { color: #dc2626; font-style: italic; opacity: 0.65; cursor: default; }
     .cm-theme-dark .numori-inline-error,
     .dark .numori-inline-error { color: #FC9867; }

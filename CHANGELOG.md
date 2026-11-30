@@ -20,6 +20,9 @@ Notable changes to Numori Notes. The format follows
   setting), with arithmetic such as `11/03/2026 + 1 week`.
 - **Units that combine**: `5 m * 3 m` = 15 sq m, `100 km / 2 h` = 50 km/h,
   `100 km * 8 l/100km` = 8 l.
+- **See what counts.** Numbers taken from text lines ("Rent 900 eur") are now
+  shown, in a muted, dotted style, instead of hidden; and with the cursor on a
+  `sum`, `sub` or `average`, the lines it added up are highlighted.
 - **Data rates**: `100 Mbps in MB/s`, `4 GB / 50 Mbps in min`, `1 GB / 10 s`.
 - Short dates with a zero-padded part (`11/03`) are dates this year.
 - Time zone conversions from a city (`9 am London in Tokyo`), 24-hour times, and
@@ -52,8 +55,8 @@ Notable changes to Numori Notes. The format follows
 - `em`/`rem` set in one note leaked into others; BTC/ETH rates disappeared
   after live rates loaded; most currency symbols (₩, R$, …) were not recognised.
 - Times and ratios in text ("Meeting at 10:30") were added to sums.
-- Numbers that name things were added to sums: "Room 101", "Invoice #4521",
-  "Version 2", "Nov 30", or a heading like "Day 3".
+- Numbers in text that are written as codes no longer count: leading zeros
+  ("Agent 007") or a number sign ("#4521"). Quoted text never counts.
 - A fraction in text ("Christmas 12/25") was shown as a division.
 - Exports ignored number/date preferences.
 

@@ -27,7 +27,7 @@ const matchesCheckboxFilter = (input, filter) => {
   return filter === 'checked' ? isChecked : !isChecked
 }
 
-/** Values of the lines above in the same block, nearest first. */
+/** Values of the lines above in the same block, nearest first, with their line index. */
 const blockValues = ({ index, lines, values, subtotals }, filter) => {
   const found = []
   for (let i = index - 1; i >= 0; i--) {
@@ -38,7 +38,7 @@ const blockValues = ({ index, lines, values, subtotals }, filter) => {
     // A subtotal already counts the lines above it
     if (subtotals?.has(i)) continue
     if (!matchesCheckboxFilter(line.input, filter)) continue
-    found.push(value)
+    found.push({ value, line: i })
   }
   return found
 }
@@ -63,7 +63,10 @@ const combine = (op, amounts) => {
  * @param {'checked' | 'unchecked' | null} [filter] only checked/unchecked checkbox lines
  */
 export const aggregate = (op, env, ctx, filter = null) => {
-  const values = blockValues(env, filter)
+  const found = blockValues(env, filter)
+  // Lines this aggregate used, so the editor can show them (see engine.js)
+  for (const { line } of found) env.used?.add(line)
+  const values = found.map((f) => f.value)
   const quantities = values.filter((v) => v.k === 'qty')
   const hasMoney = values.some((v) => v.k === 'money')
 

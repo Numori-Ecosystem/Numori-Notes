@@ -5,11 +5,12 @@ import { highlightCode } from '~/composables/useCodeHighlight'
 // --- Widget classes ---
 
 export class InlineResultWidget extends WidgetType {
-  constructor(text, className, padText) {
+  constructor(text, className, padText, title = '') {
     super()
     this.text = text
     this.className = className
     this.padText = padText
+    this.title = title
   }
   toDOM() {
     const wrapper = document.createElement('span')
@@ -20,6 +21,7 @@ export class InlineResultWidget extends WidgetType {
     const result = document.createElement('span')
     result.className = this.className
     result.textContent = this.text
+    if (this.title) result.title = this.title
     wrapper.appendChild(result)
     return wrapper
   }
@@ -27,7 +29,8 @@ export class InlineResultWidget extends WidgetType {
     return (
       this.text === other.text &&
       this.className === other.className &&
-      this.padText === other.padText
+      this.padText === other.padText &&
+      this.title === other.title
     )
   }
   ignoreEvent() {
@@ -118,6 +121,7 @@ export class MdCodeBlockCopyWidget extends WidgetType {
 
 export const setInlineResults = StateEffect.define()
 export const setMdDecorations = StateEffect.define()
+export const setSumSources = StateEffect.define()
 
 export const inlineResultField = StateField.define({
   create() {
@@ -126,6 +130,20 @@ export const inlineResultField = StateField.define({
   update(decos, tr) {
     for (const e of tr.effects) {
       if (e.is(setInlineResults)) return e.value
+    }
+    return decos.map(tr.changes)
+  },
+  provide: (f) => EditorView.decorations.from(f),
+})
+
+// Highlights the lines a sum on the cursor's line added up
+export const sumSourceField = StateField.define({
+  create() {
+    return Decoration.none
+  },
+  update(decos, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setSumSources)) return e.value
     }
     return decos.map(tr.changes)
   },
@@ -254,6 +272,25 @@ export const applyInlineMarkdown = (text, lineFrom, widgets) => {
   }
 }
 
+const FROM_TEXT_TITLE =
+  'Number taken from the text; it counts in sums. Put it in quotes to leave it out.'
+
+const SUM_SOURCE_LINE = Decoration.line({ class: 'numori-sum-source' })
+
+/**
+ * Line highlights for the lines a sum, sub or average on the cursor's line
+ * added up (the engine lists them in `sumOf`).
+ */
+export const buildSumSourceDecorations = (view, { displayLines, cursorLine }) => {
+  const sources = displayLines[cursorLine]?.sumOf
+  if (!sources?.length) return Decoration.none
+  const doc = view.state.doc
+  const ranges = sources
+    .filter((i) => i + 1 <= doc.lines)
+    .map((i) => SUM_SOURCE_LINE.range(doc.line(i + 1).from))
+  return Decoration.set(ranges)
+}
+
 // --- Build inline result decorations ---
 
 export const buildInlineDecorations = (
@@ -288,7 +325,13 @@ export const buildInlineDecorations = (
     const docLine = doc.line(i + 1)
     const lineLength = docLine.length
     const resultStr = line.result ? `= ${line.result}` : `⚠ ${line.error}`
-    const className = line.result ? 'numori-inline-result' : 'numori-inline-error'
+    // A number taken from text ("Room 101") looks different, so a wrong guess shows
+    const className = !line.result
+      ? 'numori-inline-error'
+      : line.fromText
+        ? 'numori-inline-result numori-inline-result-text'
+        : 'numori-inline-result'
+    const title = line.fromText ? FROM_TEXT_TITLE : ''
 
     let padText
     if (alignRight && targetCol > 0) {
@@ -299,7 +342,7 @@ export const buildInlineDecorations = (
     }
 
     const widget = Decoration.widget({
-      widget: new InlineResultWidget(resultStr, className, padText),
+      widget: new InlineResultWidget(resultStr, className, padText, title),
       side: 1,
     })
     widgets.push(widget.range(docLine.to))

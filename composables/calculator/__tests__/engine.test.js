@@ -725,33 +725,75 @@ describe('times and ratios in text', () => {
   })
 })
 
-describe('numbers that name things are not amounts', () => {
-  it('reference words before a number', () => {
+describe('numbers in text', () => {
+  it('everyday amounts count, whatever the words around them', () => {
     const lines = [
-      'Hotel',
-      'Room 101',
-      'Invoice #4521',
-      'Version 2.0',
-      'Night 1: $120',
-      'Night 2: $120',
+      'Invoice 1200 eur',
+      'Table 450 eur',
+      'Ticket 45 eur',
+      'New phone 600',
+      'Order 35',
+      'Salary March 2500',
+      'Gym May 30',
+      'Bus 12',
+      'mesa 120',
       'sum',
     ]
-    expect(results(lines)[6]).toBe('240 USD')
+    // Currency lines in EUR; plain numbers are added in that currency
+    expect(results(lines)[9]).toBe('4992 EUR')
   })
 
-  it('dates written with month names', () => {
-    expect(results(['Trip on Nov 30', 'March 2026', 'Rent in May 900', 'sum'])[3]).toBe('900')
+  it('numbers written as codes are left out', () => {
+    expect(result('Agent 007')).toBeNull()
+    expect(result('Call 0151')).toBeNull()
+    expect(result('Invoice #4521')).toBeNull()
+    expect(result('Expediente № 5')).toBeNull()
   })
 
-  it('a heading like "Day 3" or "Flight 302"', () => {
-    expect(results(['Day 3', 'Flight 302', 'pay day 50', 'flight 350 gbp', 'sum'])[4]).toBe(
-      '400 GBP',
-    )
+  it('quoting a number leaves it out', () => {
+    expect(results(['Room "101"', 'Night 1: $120', 'Night 2: $120', 'sum'])[3]).toBe('240 USD')
+    expect(result('Bought "Model 227" 50')).toBe('50')
   })
 
-  it('amounts in text still count', () => {
-    expect(results(['apples 50', 'bananas 30', 'sum'])[2]).toBe('80')
-    expect(results(['transporte Kaisa 2000', 'envelope 5', 'sum'])[2]).toBe('2005')
+  it('numbers taken from text are shown and marked', () => {
+    const [plain, money, typed] = evaluateLines(['Room 101', 'Rent 900 eur', '900'])
+    expect(plain).toMatchObject({ result: '101', fromText: true })
+    expect(plain.hideResult).toBeUndefined()
+    expect(money).toMatchObject({ result: '900 EUR', fromText: true })
+    expect(typed.fromText).toBeUndefined()
+  })
+})
+
+describe('lines a sum used', () => {
+  it('lists the lines each aggregate added up', () => {
+    const r = evaluateLines([
+      '# Budget',
+      'Rent 900',
+      '- [x] Gas: 60',
+      '',
+      'Food 200',
+      'Fun 50',
+      'sum',
+    ])
+    expect(r[6].sumOf).toEqual([4, 5])
+  })
+
+  it('follows filters and skips what a sum skips', () => {
+    const r = evaluateLines(['- [x] 10', '- [ ] 20', 'today', '30', 'sum checked', 'total = sum'])
+    expect(r[4].sumOf).toEqual([0, 3])
+    // The earlier sum line is a subtotal, so it isn't used again
+    expect(r[5].sumOf).toEqual([0, 1, 3])
+  })
+
+  it('covers aggregates inside expressions', () => {
+    expect(evaluateLines(['10', '20', 'sum * 2'])[2].sumOf).toEqual([0, 1])
+    expect(evaluateLines(['10', '20', 'avg'])[2].sumOf).toEqual([0, 1])
+  })
+
+  it('is absent on other lines', () => {
+    const r = evaluateLines(['10', '20 + 1'])
+    expect(r[0].sumOf).toBeUndefined()
+    expect(r[1].sumOf).toBeUndefined()
   })
 })
 

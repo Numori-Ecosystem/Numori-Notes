@@ -106,6 +106,19 @@ const isTextError = (error) =>
   error instanceof LexError || error instanceof ParseError || error instanceof UnknownNameError
 
 const evaluateLine = (line, env, ctx) => {
+  line.fromText = undefined
+  env.used = new Set()
+  try {
+    evaluateLineContent(line, env, ctx)
+  } finally {
+    // The lines a sum, sub or average on this line added up
+    if (line.result !== null && env.used.size > 0) line.sumOf = [...env.used].sort((a, b) => a - b)
+    if (line.fromText === undefined) delete line.fromText
+    env.used = null
+  }
+}
+
+const evaluateLineContent = (line, env, ctx) => {
   if (!line.input) return
 
   if (line.input.startsWith('#')) {
@@ -185,12 +198,16 @@ const evaluateLine = (line, env, ctx) => {
 
     // Fallback 2: extract trailing number (with optional currency) from plain text
     // e.g. "Arwen 900 eur" → 900 EUR, "transporte Kaisa 2000" → 2000
-    const extracted = extractTrailingNumber(input, ctx.rates)
+    // Quoted text is not part of a calculation: 'Room "101"' takes no number
+    const extracted = extractTrailingNumber(input.replace(/"[^"]*"/g, '').trim(), ctx.rates)
     if (extracted) {
       line.type = 'label'
       const amount = new D(extracted.value)
       const value = extracted.currency ? money(amount, extracted.currency) : num(amount)
-      applyResult({ value }, true)
+      // Shown, not hidden, and marked: the editor displays numbers taken from
+      // text differently, so a wrong guess ("Room 101") is visible
+      line.fromText = true
+      applyResult({ value }, false)
     }
   }
 }
@@ -211,7 +228,9 @@ const evaluateLine = (line, env, ctx) => {
  * @param {Date} [options.now] what "now", "today", etc. mean (default: current time)
  * @returns {{ input: string, result: string | null, error: null, type: string,
  *   hideResult?: boolean, liveTime?: boolean, timeZone?: string | null,
- *   isDateTime?: boolean }[]}
+ *   isDateTime?: boolean, fromText?: boolean, sumOf?: number[] }[]}
+ *   fromText: the result is a number taken from a text line ("Rent 900 eur")
+ *   sumOf: indices of the lines a sum/sub/average on this line added up
  */
 export const evaluateLines = (inputLines, options = {}) => {
   const ctx = createContext(options)

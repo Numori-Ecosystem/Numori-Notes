@@ -100,10 +100,13 @@ import { formatLiveTime } from '~/composables/calculator/datetime'
 import {
   setInlineResults,
   setMdDecorations,
+  setSumSources,
   inlineResultField,
   mdPreviewField,
+  sumSourceField,
   buildInlineDecorations,
   buildMdDecorations,
+  buildSumSourceDecorations,
 } from '~/composables/useEditorDecorations'
 import { useEditorInteractions } from '~/composables/useEditorInteractions'
 import { injectInlineStyles } from '~/composables/useEditorStyles'
@@ -235,6 +238,15 @@ const updateInlineDecorations = () => {
   })
   editorView.dispatch({ effects: setInlineResults.of(decos) })
 }
+// Highlight the lines a sum on the cursor's line added up
+const updateSumSources = () => {
+  if (!editorView) return
+  const decos = buildSumSourceDecorations(editorView, {
+    displayLines: displayLines.value,
+    cursorLine: currentLine.value,
+  })
+  editorView.dispatch({ effects: setSumSources.of(decos) })
+}
 
 const updateMarkdownPreview = () => {
   if (!editorView) return
@@ -362,6 +374,7 @@ const cmExtensions = computed(() => [
   editableCompartment.of(buildEditable()),
   inlineResultField,
   mdPreviewField,
+  sumSourceField,
   // Collaborative binding + live presence (built defensively — see above).
   ...buildCollabExtensions(),
   buildKeymap(),
@@ -580,6 +593,7 @@ onBeforeUnmount(() => {
 watch(displayLines, () => {
   nextTick(() => {
     updateInlineDecorations()
+    updateSumSources()
     if (props.markdownMode !== 'off') updateMarkdownPreview()
   })
 })
@@ -618,6 +632,7 @@ watch(() => props.localePreferences?.inlineResultAlign, () => updateInlineDecora
 watch(() => props.markdownMode, () => nextTick(() => updateMarkdownPreview()))
 watch(currentLine, () => {
   if (props.markdownMode === 'edit' && editorView) nextTick(() => updateMarkdownPreview())
+  nextTick(() => updateSumSources())
 })
 
 // External content changes
