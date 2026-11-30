@@ -5,6 +5,19 @@ Notable changes to Numori Notes. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Numbers as you write them**: with the 1.000,50 or 1 000,50 number format,
+  `1,5`, `2,50 €` and `1.000,50` are read correctly; in every format a comma
+  before one or two digits (`2,50`) is a decimal mark.
+- Computed durations read as people say them: `1 h 40 min`, `10 min 40 s`.
+- Content Security Policy for the web and desktop apps, in report-only mode.
+
+### Changed
+
+- Android and iOS app versions follow `package.json` (0.26.0, build 2600).
+- In-app help and README describe the new calculator.
+
 ## [0.26.0] - 2026-11-30
 
 ### Security
