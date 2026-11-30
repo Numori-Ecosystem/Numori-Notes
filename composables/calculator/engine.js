@@ -8,7 +8,7 @@
 // in. The Vue wrapper is in ./index.js.
 import { createContext, setVariable } from './context'
 import { handleTimezoneExpression } from './datetime'
-import { evaluate, isLiteral } from './evaluate'
+import { evaluate, isAggregate, isLiteral } from './evaluate'
 import { extractTrailingNumber } from './extract'
 import { LexError, tokenize } from './lexer'
 import { ParseError, parse } from './parser'
@@ -30,6 +30,24 @@ const PURE_MATH_RE = /^[\d\s.,_+\-*/^%()<>=!&|~]+$/
 // Lines that might be a clock or time zone conversion: "PST time",
 // "time in Tokyo", "2:30 pm HKT in Berlin"
 const MAYBE_TIMEZONE_RE = /\btime\b|^\d{1,2}(?::\d{2}|\s*[ap]m\b)/i
+
+// Markdown that marks up a line without being part of its calculation:
+// list bullets and numbers ("- ", "* ", "+ ", "1. "), checkboxes ("[x] "),
+// quotes ("> "), and bold words ("**Total:** 50"). Struck-through text
+// ("~~$50~~") is deleted text, so it is removed with its numbers.
+// Emphasis must sit at word boundaries, so "2**3**2" (powers), "2*3*4" and
+// names like "my_var_x" are left alone.
+const LIST_PREFIX_RE = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/
+const QUOTE_PREFIX_RE = /^(?:>\s*)+/
+const EMPHASIS_RE = /(^|[\s(])(\*\*|__)(?=\S)([^*_]+?)(?<=\S)\2(?=$|[\s:,.;)])/gu
+const STRIKETHROUGH_RE = /~~(?=\S)[^~]+?(?<=\S)~~/g
+
+/** The calculation part of a line, without Markdown markup around it. */
+export const stripMarkdown = (line) => {
+  let text = line.replace(QUOTE_PREFIX_RE, '')
+  text = text.replace(LIST_PREFIX_RE, '')
+  return text.replace(STRIKETHROUGH_RE, '').replace(EMPHASIS_RE, '$1$3').trim()
+}
 
 const ASSIGNMENT_RE = /^([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)\s*(.*)$/
 
@@ -74,7 +92,7 @@ const evaluateExpression = (input, env, ctx) => {
   const node = parse(tokenize(clean), ctx)
   const value = evaluate(node, ctx, env)
   if (!isFiniteValue(value)) throw new ValueError('Not a finite result')
-  return { value, literal: isLiteral(node) }
+  return { value, literal: isLiteral(node), aggregate: isAggregate(node) }
 }
 
 // The line didn't read as an expression: an unknown character, word order
@@ -85,19 +103,20 @@ const isTextError = (error) =>
   error instanceof LexError || error instanceof ParseError || error instanceof UnknownNameError
 
 const evaluateLine = (line, env, ctx) => {
-  const input = line.input
-  if (!input) return
+  if (!line.input) return
 
-  if (input.startsWith('#')) {
+  if (line.input.startsWith('#')) {
     line.type = 'header'
     return
   }
-  if (input.startsWith('//')) {
+  if (line.input.startsWith('//')) {
     line.type = 'comment'
     return
   }
+  const input = stripMarkdown(line.input)
+  if (!input) return
 
-  const applyResult = ({ value }, hide) => {
+  const applyResult = ({ value, aggregate }, hide) => {
     line.result = displayValue(value)
     if (hide) line.hideResult = true
     if (value.k === 'date') line.isDateTime = true
@@ -106,6 +125,7 @@ const evaluateLine = (line, env, ctx) => {
       line.timeZone = value.timeZone ?? null
     }
     env.values[env.index] = value
+    if (aggregate) env.subtotals.add(env.index)
     ctx.previousResult = value
   }
 
@@ -188,7 +208,8 @@ export const evaluateLines = (inputLines, options = {}) => {
   const ctx = createContext(options)
   const results = []
   // Typed value per line, for sum/sub/average (see aggregation.js)
-  const env = { index: 0, lines: results, values: [] }
+  // subtotals: lines whose value is itself a sum/sub/average ("sum", "total = sum")
+  const env = { index: 0, lines: results, values: [], subtotals: new Set() }
   const skipCodeBlocks = !options.showResultsInCodeBlocks
   let inCodeBlock = false
   inputLines.forEach((input, index) => {

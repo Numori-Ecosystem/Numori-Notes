@@ -434,6 +434,17 @@ const durationOf = (seconds) => {
 }
 
 /**
+ * True when the expression is a sum, sub or average of the lines above
+ * (possibly converted: "sum in EUR"). Later aggregates skip such subtotal
+ * lines so nothing is counted twice.
+ */
+export const isAggregate = (node) => {
+  if (node.t === 'aggregate') return true
+  if (node.t === 'convert' || node.t === 'group') return isAggregate(node.node)
+  return false
+}
+
+/**
  * True when the expression is just a value written down, with no operation:
  * "42", "-£300", "5 km", "2k", "5%", or a variable name. Such lines hide their
  * result, since it would repeat the input.

@@ -3,6 +3,7 @@
 // A block ends at the first empty line. Each line contributes its typed value
 // (see values.js), so nothing is re-parsed from display text. Dates and
 // percentages are skipped: "3/11/2026" or a 5% rate is not an amount to add up.
+// So are earlier sums ("sum", "subtotal = sum"), which would count lines twice.
 //
 // Currencies are converted to one currency and units to one unit, the nearest
 // line's. Plain numbers are added as they are. Mixing kinds of units (km and
@@ -19,20 +20,23 @@ const NON_LINEAR_CATEGORIES = new Set(['temperature', 'fueleconomy'])
 // Check if a raw input line is a checkbox and whether it matches the filter
 const matchesCheckboxFilter = (input, filter) => {
   if (!filter) return true // no filter — include all lines
-  const checkMatch = input.match(/^\s*- \[([ x])\]\s/)
+  // Task list items: "- [x] ", "* [ ] ", "+ [X] ", "1. [x] "
+  const checkMatch = input.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s/)
   if (!checkMatch) return true // not a checkbox line — include it (filter only applies to checkboxes)
-  const isChecked = checkMatch[1] === 'x'
+  const isChecked = checkMatch[1] !== ' '
   return filter === 'checked' ? isChecked : !isChecked
 }
 
 /** Values of the lines above in the same block, nearest first. */
-const blockValues = ({ index, lines, values }, filter) => {
+const blockValues = ({ index, lines, values, subtotals }, filter) => {
   const found = []
   for (let i = index - 1; i >= 0; i--) {
     const line = lines[i]
     if (!line || !line.input.trim()) break
     const value = values[i]
     if (!value || value.k === 'date' || value.k === 'pct') continue
+    // A subtotal already counts the lines above it
+    if (subtotals?.has(i)) continue
     if (!matchesCheckboxFilter(line.input, filter)) continue
     found.push(value)
   }

@@ -608,3 +608,57 @@ describe('derived units use the units written', () => {
     expect(result('(3 ft)^2')).toBe('9 sq ft')
   })
 })
+
+describe('Markdown lines', () => {
+  it('list bullets are not minus signs', () => {
+    expect(results(['- 50', '- 30', 'sum'])).toEqual(['50', '30', '80'])
+    expect(results(['- 50 eur', '* 20 eur', '+ 10 eur', 'sum'])[3]).toBe('80 EUR')
+    expect(results(['1. 10', '2) 20', 'sum'])[2]).toBe('30')
+  })
+
+  it('a bullet followed by a negative number is negative', () => {
+    expect(result('- -50')).toBe('-50')
+    expect(result('-50')).toBe('-50')
+    expect(result('-5 + 3')).toBe('-2')
+  })
+
+  it('checkbox filters work with plain amounts', () => {
+    const lines = [
+      '- [x] 900',
+      '- [ ] 200',
+      '- [X] Gas: 100',
+      '* [ ] 5',
+      '1. [x] 1',
+      'sum checked',
+      'sum unchecked',
+    ]
+    expect(results(lines).slice(5)).toEqual(['1001', '205'])
+  })
+
+  it('bold markup is ignored, struck-through text is removed', () => {
+    expect(result('**Total:** 50')).toBe('50')
+    expect(result('Rent: **900**')).toBe('900')
+    expect(results(['$50', '~~$30~~', 'sum'])).toEqual(['50 USD', null, '50 USD'])
+    expect(result('> 5 + 3')).toBe('8')
+  })
+
+  it('powers and names with underscores are not emphasis', () => {
+    expect(result('2**3**2')).toBe('512')
+    expect(result('2*3*4')).toBe('24')
+    expect(results(['my_var_x = 2', 'my_var_x + 1'])[1]).toBe('3')
+  })
+})
+
+describe('subtotals', () => {
+  it('a later sum does not count an earlier sum again', () => {
+    expect(results(['100', '200', 'sum', '50', 'sum'])[4]).toBe('350')
+    expect(results(['100', '200', 'subtotal = sum', '50', 'total'])[4]).toBe('350')
+    expect(
+      results(['$10', '$20', 'sum in EUR', '$5', 'sum'], { rates: { USD: 1, EUR: 0.5 } })[4],
+    ).toBe('35 USD')
+  })
+
+  it('a value computed from a sum still counts', () => {
+    expect(results(['100', 'half = sum / 2', 'sum'])[2]).toBe('150')
+  })
+})
