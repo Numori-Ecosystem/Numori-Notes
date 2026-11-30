@@ -22,6 +22,7 @@ const CATEGORY_DIMS = {
   area: { L: 2 },
   speed: { L: 1, T: -1 },
   data: { D: 1 },
+  datarate: { D: 1, T: -1 },
   css: { P: 1 },
   angular: { A: 1 },
   temperature: { K: 1 },
@@ -72,7 +73,7 @@ const register = (name, record, caseSensitive = false) => {
 for (const [category, table] of Object.entries(unitConversions)) {
   for (const [name, factor] of Object.entries(table)) {
     if (EXCLUDED.has(`${category}:${name}`)) continue
-    const caseSensitive = category === 'data' && /[A-Z]/.test(name)
+    const caseSensitive = (category === 'data' || category === 'datarate') && /[A-Z]/.test(name)
     if (category === 'temperature') {
       register(name, { cat: 'temperature', si: ONE, dims: CATEGORY_DIMS.temperature, temp: factor })
     } else if (category === 'fueleconomy' && factor === -1) {
@@ -174,6 +175,7 @@ const PREFERRED = {
   area: ['sq m', 'sq km', 'sq cm', 'sq mm', 'sq ft', 'sq in', 'sq yd', 'sq mi'],
   speed: ['m/s', 'km/h', 'mph', 'ft/s', 'knots'],
   data: ['B', 'KB', 'MB', 'GB', 'TB'],
+  datarate: ['B/s', 'KB/s', 'MB/s', 'GB/s', 'Mbps', 'kbps', 'Gbps'],
   css: ['px'],
   angular: ['rad'],
   fueleconomy: ['kpl', 'mpg', 'mpl', 'kpg'],
@@ -220,6 +222,16 @@ const componentsOf = (unit) => {
   return [unit, ...[...names, ...(base ? [base] : [])].map(lookupUnit).filter(Boolean)]
 }
 
+// Units to pick from, smallest first, when a result's size varies widely:
+// 100000000 B/s reads better as 100 MB/s
+const LADDERS = {
+  data: ['B', 'KB', 'MB', 'GB', 'TB', 'PB'],
+  datarate: ['B/s', 'KB/s', 'MB/s', 'GB/s', 'TB/s'],
+}
+
+// Largest first
+const TIME_LADDER = ['day', 'h', 'min', 's']
+
 const close = (a, b) => a.minus(b).abs().lte(D.max(a.abs(), b.abs()).mul('1e-30'))
 
 /**
@@ -229,15 +241,32 @@ const close = (a, b) => a.minus(b).abs().lte(D.max(a.abs(), b.abs()).mul('1e-30'
  *
  * @param {object} dims
  * @param {Decimal} si
- * @param {{ fuel?: boolean, operands?: object[] }} [hint]
+ * @param {{ fuel?: boolean, operands?: object[], amount?: Decimal }} [hint]
  *   fuel: the result is volume ÷ distance (l/100km), not an area;
- *   operands: the units combined, whose parts are preferred for display
+ *   operands: the units combined, whose parts are preferred for display;
+ *   amount: the result's amount, to pick a readable size from a ladder
  */
 export const derivedUnit = (dims, si, hint = {}) => {
   const key = dimsKey(dims)
   const cat = hint.fuel && key === 'L2' ? 'per100' : CATEGORY_BY_DIMS.get(key)
   if (!cat || cat === 'temperature') return null
   const resultCat = cat === 'per100' ? 'fueleconomy' : cat
+  // Data sizes and rates: the largest unit that keeps the amount at least 1
+  const ladder = LADDERS[cat]?.map(lookupUnit)
+  if (ladder && hint.amount) {
+    const size = hint.amount.abs().mul(si)
+    const unit = [...ladder].reverse().find((u) => size.gte(u.si)) ?? ladder[0]
+    return { unit, scale: si.div(unit.si) }
+  }
+  // Times: the largest unit in which the amount is whole ("100 min", "2 h")
+  if (cat === 'time' && hint.amount) {
+    const size = hint.amount.mul(si)
+    const unit = TIME_LADDER.map(lookupUnit).find((u) => {
+      const n = size.div(u.si)
+      return n.abs().gte(1) && n.isInteger()
+    })
+    if (unit) return { unit, scale: si.div(unit.si) }
+  }
   const parts = (hint.operands ?? []).flatMap(componentsOf)
   const candidates = PREFERRED[cat].map(lookupUnit)
   // A unit with exactly this factor; then one the operands use; then the base

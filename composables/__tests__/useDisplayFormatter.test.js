@@ -119,3 +119,12 @@ describe('dates and times', () => {
     expect(formatDisplay('8:30 PM', null, prefs({ timeFormat: '12h' }))).toBe('8:30 PM')
   })
 })
+
+describe('date-only results', () => {
+  it('follow the date format', () => {
+    expect(formatDisplay('3/11/2026', null, { ...prefs(), dateFormat: 'YYYY-MM-DD' })).toBe(
+      '2026-03-11',
+    )
+    expect(formatDisplay('3/11/2026', null, prefs())).toBe('11/03/2026')
+  })
+})

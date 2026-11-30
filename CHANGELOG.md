@@ -20,6 +20,8 @@ Notable changes to Numori Notes. The format follows
   setting), with arithmetic such as `11/03/2026 + 1 week`.
 - **Units that combine**: `5 m * 3 m` = 15 sq m, `100 km / 2 h` = 50 km/h,
   `100 km * 8 l/100km` = 8 l.
+- **Data rates**: `100 Mbps in MB/s`, `4 GB / 50 Mbps in min`, `1 GB / 10 s`.
+- Short dates with a zero-padded part (`11/03`) are dates this year.
 - Time zone conversions from a city (`9 am London in Tokyo`), 24-hour times, and
   the date when the converted time falls on another day.
 
@@ -33,6 +35,9 @@ Notable changes to Numori Notes. The format follows
 - Time zone abbreviations are fixed offsets (`PST` is always UTC−8); cities
   follow daylight saving.
 - Results group thousands in every number format.
+- Days show without a time ("today" is 3/11/2026, not 3/11/2026 00:00:00).
+- Derived results pick a readable unit: `1 GB / 10 s` is 100 MB/s,
+  `100 km / 60 km/h` is 100 min.
 - Syntax highlighting follows the calculator's own tokenizer.
 
 ### Fixed
@@ -47,6 +52,9 @@ Notable changes to Numori Notes. The format follows
 - `em`/`rem` set in one note leaked into others; BTC/ETH rates disappeared
   after live rates loaded; most currency symbols (₩, R$, …) were not recognised.
 - Times and ratios in text ("Meeting at 10:30") were added to sums.
+- Numbers that name things were added to sums: "Room 101", "Invoice #4521",
+  "Version 2", "Nov 30", or a heading like "Day 3".
+- A fraction in text ("Christmas 12/25") was shown as a division.
 - Exports ignored number/date preferences.
 
 ### Changed

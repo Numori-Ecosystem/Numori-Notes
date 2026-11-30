@@ -97,11 +97,13 @@ class Evaluator {
       case 'ident':
         return this.ident(node.name)
       case 'date': {
+        // "now" is a moment (and a live clock); "today", "next week"… are days
         const live = node.keyword === 'now' || node.keyword === 'time'
-        return date(getDateFromKeyword(node.keyword, this.ctx.now), live ? { live } : {})
+        const ms = getDateFromKeyword(node.keyword, this.ctx.now)
+        return date(ms, live ? { live } : { dateOnly: true })
       }
       case 'dateLiteral':
-        return date(dateFromParts(node, this.ctx.dateFormat))
+        return date(dateFromParts(node, this.ctx), { dateOnly: true })
       case 'aggregate':
         if (!this.env) fail('Nothing to aggregate')
         return aggregate(node.op, this.env, this.ctx, node.filter)
@@ -244,11 +246,16 @@ class Evaluator {
       : unit.startsWith('year')
         ? period.v.mul(12)
         : null
+    // A day plus whole days is still a day; anything else is a moment
     if (months !== null && months.isInteger()) {
-      return date(addCalendarMonths(when.ms, sign * months.toNumber()))
+      return date(addCalendarMonths(when.ms, sign * months.toNumber()), dayOf(when))
     }
     if (unit.startsWith('day') || unit.startsWith('week')) {
-      return date(addCalendarDays(when.ms, sign * this.toUnit(period, DAY).toNumber()))
+      const days = this.toUnit(period, DAY)
+      return date(
+        addCalendarDays(when.ms, sign * days.toNumber()),
+        days.isInteger() ? dayOf(when) : {},
+      )
     }
     const ms = this.toUnit(period, SECOND).mul(1000).toNumber()
     return date(when.ms + sign * ms)
@@ -307,7 +314,7 @@ class Evaluator {
     const amount = sign > 0 ? a.v.mul(b.v) : a.v.div(b.v)
     if (dimsKey(dims) === '') return num(amount.mul(si))
     const fuel = sign < 0 && a.u.cat === 'volume' && b.u.cat === 'length'
-    const derived = derivedUnit(dims, si, { fuel, operands: [a.u, b.u] })
+    const derived = derivedUnit(dims, si, { fuel, operands: [a.u, b.u], amount })
     if (!derived) fail('These units do not combine into a known quantity')
     return qty(amount.mul(derived.scale), derived.unit)
   }
@@ -421,11 +428,13 @@ class Evaluator {
   }
 }
 
+const dayOf = (value) => (value.dateOnly ? { dateOnly: true } : {})
+
 // Local midnight of a written date. Year-first dates are year-month-day.
 // Otherwise the user's date format decides between day/month and month/day,
 // unless only the other reading is a real date: 12/31/2026 is 31 December
 // whichever the preference.
-const dateFromParts = ({ parts, iso }, dateFormat) => {
+const dateFromParts = ({ parts, iso }, { dateFormat, now }) => {
   const make = (year, month, day) => {
     const d = new Date(year, month - 1, day)
     const valid = d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day
@@ -436,7 +445,8 @@ const dateFromParts = ({ parts, iso }, dateFormat) => {
     if (ms === null) fail('Not a valid date')
     return ms
   }
-  const [first, second, year] = parts
+  // "11/03" is in the current year
+  const [first, second, year = now.getFullYear()] = parts
   const dayFirst = make(year, second, first)
   const monthFirst = make(year, first, second)
   const ms = dateFormat?.startsWith('MM') ? (monthFirst ?? dayFirst) : (dayFirst ?? monthFirst)

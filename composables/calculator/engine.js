@@ -49,6 +49,9 @@ export const stripMarkdown = (line) => {
   return text.replace(STRIKETHROUGH_RE, '').replace(EMPHASIS_RE, '$1$3').trim()
 }
 
+// A zero-padded day/month ("Paid 11/03") is a date even inside text
+const SHORT_DATE_IN_TEXT_RE = /^(?:0[1-9]\/\d{1,2}|\d{1,2}\/0[1-9])$/
+
 const ASSIGNMENT_RE = /^([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)\s*(.*)$/
 
 // Remove what never takes part in a calculation: "// comments", "quoted text",
@@ -162,8 +165,10 @@ const evaluateLine = (line, env, ctx) => {
     const exprMatch = input.match(/^[a-zA-Z\s]+?(?=\d)(.+)$/)
     if (exprMatch) {
       const strippedExpr = exprMatch[1].trim()
-      // Only retry if the stripped expression contains an operator (arithmetic, not just a plain value)
-      if (/[+\-*/]/.test(strippedExpr)) {
+      // Only retry if the stripped expression contains an operator (arithmetic,
+      // not just a plain value). A slash without spaces in text is a date or a
+      // fraction ("Christmas 12/25", "Score 3/4"), not a division to show.
+      if (/[+\-*]|\s\/|\/\s/.test(strippedExpr) || SHORT_DATE_IN_TEXT_RE.test(strippedExpr)) {
         try {
           const result = evaluateExpression(strippedExpr, env, ctx)
           line.type = 'label'

@@ -4,9 +4,10 @@
 //   { k: 'pct',   v }            percentage: v = 5 means 5%
 //   { k: 'money', v, cur }       amount in a currency code
 //   { k: 'qty',   v, u, name }   amount in a unit (u from units.js; name as written)
-//   { k: 'date',  ms }           point in time (optional `display`, `live`, `timeZone`)
+//   { k: 'date',  ms }           point in time (optional `display`, `live`, `timeZone`,
+//                                `dateOnly` for calendar days such as "today" or "11/03")
 import { formatResult } from './math'
-import { formatDateTime } from './datetime'
+import { formatDate, formatDateTime } from './datetime'
 import { lookupUnit } from './units'
 
 export class ValueError extends Error {
@@ -40,7 +41,10 @@ export const withAmount = (value, v) => {
 /** Result text for a value, or null if it isn't a finite amount. */
 export const displayValue = (value) => {
   if (value.display) return value.display
-  if (value.k === 'date') return formatDateTime(new Date(value.ms))
+  if (value.k === 'date') {
+    const d = new Date(value.ms)
+    return value.dateOnly ? formatDate(d) : formatDateTime(d)
+  }
   const amount = formatResult(value.v)
   if (amount === null) return null
   if (value.k === 'pct') return `${amount}%`

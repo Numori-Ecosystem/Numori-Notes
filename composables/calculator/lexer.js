@@ -7,7 +7,8 @@
 //   sym   { code }            $, €, R$, NZ$ (currency symbols)
 //   word  { text }            identifiers and keywords: x, sum, in, plus, sqrt, eur
 //   date  { parts, iso }      2026-03-11 (ISO), 11/03/2026 or 11.03.2026 (order
-//                             decided later from the date format preference)
+//                             decided later from the date format preference),
+//                             11/03 (this year)
 //   op    { text }            + - * / ^ ** % ( ) & | << >> >>> ~
 //   other { text }            only in lenient mode: a character the language doesn't use
 //
@@ -48,9 +49,11 @@ const NUMBER_RE = new RegExp(
   'y',
 )
 // A date with a four-digit year: 2026-03-11, 11/03/2026, 11.03.2026, 2026/03/11.
-// Without the year ("11/03") it stays arithmetic.
 const DATE_RE =
   /(?:\d{4}-\d{1,2}-\d{1,2}|\d{4}([/.])\d{1,2}\1\d{1,2}|\d{1,2}([/.])\d{1,2}\2\d{4})(?![\d./-])/y
+// A day and month without a year, when one part is zero-padded: "11/03",
+// "03/11". Nobody divides by 03; "1/2" and "12/25" stay fractions.
+const SHORT_DATE_RE = /(?:0[1-9]\/\d{1,2}|\d{1,2}\/0[1-9])(?![\d./-])/y
 const WORD_RE = /[\p{L}_][\p{L}\p{N}_]*/uy
 const WORD_START_RE = /[\p{L}_°]/u
 
@@ -105,7 +108,9 @@ export const tokenize = (input, { lenient = false, limit = Infinity } = {}) => {
       continue
     }
 
-    const dateMatch = /\d/.test(ch) ? matchAt(DATE_RE, input, i) : null
+    const dateMatch = /\d/.test(ch)
+      ? (matchAt(DATE_RE, input, i) ?? matchAt(SHORT_DATE_RE, input, i))
+      : null
     if (dateMatch) {
       const text = dateMatch[0]
       const parts = text.split(/[-/.]/).map(Number)

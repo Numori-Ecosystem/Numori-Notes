@@ -28,7 +28,7 @@ describe('pure engine API', () => {
   it('uses the "now" passed in', () => {
     const now = new Date(2026, 2, 11, 9, 30, 0) // local time
     expect(result('now', { now })).toBe('3/11/2026, 9:30:00 AM')
-    expect(result('today', { now })).toBe('3/11/2026, 12:00:00 AM')
+    expect(result('today', { now })).toBe('3/11/2026')
   })
 
   it('does not leak variables between evaluations', () => {
@@ -389,9 +389,9 @@ describe('dates', () => {
   const now = new Date(2026, 0, 31, 12, 0, 0)
 
   it('adding months follows the calendar', () => {
-    expect(result('today + 1 month', { now })).toBe('2/28/2026, 12:00:00 AM')
-    expect(result('today + 1 year', { now })).toBe('1/31/2027, 12:00:00 AM')
-    expect(result('next month', { now })).toBe('2/28/2026, 12:00:00 AM')
+    expect(result('today + 1 month', { now })).toBe('2/28/2026')
+    expect(result('today + 1 year', { now })).toBe('1/31/2027')
+    expect(result('next month', { now })).toBe('2/28/2026')
   })
 
   it('date minus date is a duration', () => {
@@ -458,9 +458,9 @@ describe('dates across daylight saving changes', () => {
   })
 
   it('adding days keeps the clock time', () => {
-    expect(result('today + 2 days', { now: spring() })).toBe('3/9/2026, 12:00:00 AM')
-    expect(result('today + 1 week', { now: spring() })).toBe('3/14/2026, 12:00:00 AM')
-    expect(result('today + 2 days', { now: autumn() })).toBe('11/2/2026, 12:00:00 AM')
+    expect(result('today + 2 days', { now: spring() })).toBe('3/9/2026')
+    expect(result('today + 1 week', { now: spring() })).toBe('3/14/2026')
+    expect(result('today + 2 days', { now: autumn() })).toBe('11/2/2026')
     expect(result('now + 1 day', { now: spring() })).toBe('3/8/2026, 10:00:00 AM')
   })
 
@@ -538,7 +538,7 @@ describe('expressions without a meaning get no result', () => {
   // These read as expressions, so the plain-text fallback must not pick a
   // number out of them
   it('does not fall back to a trailing number', () => {
-    expect(result('1 MB / 1 s')).toBeNull()
+    expect(result('1 kg / 1 s')).toBeNull()
     expect(result('100 km / 0 kpl')).toBeNull()
     expect(result('20 c + 50 f')).toBeNull()
     expect(result('5 km + 3 kg')).toBeNull()
@@ -665,34 +665,47 @@ describe('subtotals', () => {
 
 describe('written dates', () => {
   it('reads ISO dates', () => {
-    expect(result('2026-03-11')).toBe('3/11/2026, 12:00:00 AM')
+    expect(result('2026-03-11')).toBe('3/11/2026')
     expect(result('2026-03-11 - 2026-01-01')).toBe('69 days')
     expect(result('2026-02-30')).toBeNull()
   })
 
   it('reads day/month dates by the date format preference', () => {
-    expect(result('11/03/2026')).toBe('3/11/2026, 12:00:00 AM')
-    expect(result('11.03.2026')).toBe('3/11/2026, 12:00:00 AM')
-    expect(result('11/03/2026', { dateFormat: 'MM/DD/YYYY' })).toBe('11/3/2026, 12:00:00 AM')
+    expect(result('11/03/2026')).toBe('3/11/2026')
+    expect(result('11.03.2026')).toBe('3/11/2026')
+    expect(result('11/03/2026', { dateFormat: 'MM/DD/YYYY' })).toBe('11/3/2026')
   })
 
   it('uses the only valid reading when one order is impossible', () => {
-    expect(result('12/31/2026')).toBe('12/31/2026, 12:00:00 AM')
-    expect(result('31/12/2026', { dateFormat: 'MM/DD/YYYY' })).toBe('12/31/2026, 12:00:00 AM')
+    expect(result('12/31/2026')).toBe('12/31/2026')
+    expect(result('31/12/2026', { dateFormat: 'MM/DD/YYYY' })).toBe('12/31/2026')
     expect(result('31/31/2026')).toBeNull()
   })
 
   it('date arithmetic works on written dates', () => {
-    expect(result('11/03/2026 + 1 week')).toBe('3/18/2026, 12:00:00 AM')
+    expect(result('11/03/2026 + 1 week')).toBe('3/18/2026')
   })
 
   it('a date in text is not arithmetic and is not added up', () => {
     expect(results(['Due 2026-03-11', 'Paid 11/03/2026', '100', 'sum'])[3]).toBe('100')
   })
 
-  it('without a four-digit year it stays arithmetic', () => {
-    expect(result('11/03')).toBe('3.6666666667')
+  it('a zero-padded day and month is a date this year', () => {
+    expect(result('11/03')).toBe('3/11/2026')
+    expect(result('03/11', { dateFormat: 'MM/DD/YYYY' })).toBe('3/11/2026')
+    expect(result('Paid 11/03')).toBe('3/11/2026')
+  })
+
+  it('other fractions stay arithmetic', () => {
+    expect(result('1/2')).toBe('0.5')
+    expect(result('12/25')).toBe('0.48')
     expect(result('10/2/5')).toBe('1')
+  })
+
+  it('a fraction in text is not shown as a division', () => {
+    expect(result('Christmas 12/25')).toBeNull()
+    expect(result('Score 3/4')).toBeNull()
+    expect(result('Pizza 30 / 4')).toBe('7.5')
   })
 })
 
@@ -709,5 +722,67 @@ describe('times and ratios in text', () => {
   it('labels still work', () => {
     expect(result('Rent: 900')).toBe('900')
     expect(result('Total: 2 + 3')).toBe('5')
+  })
+})
+
+describe('numbers that name things are not amounts', () => {
+  it('reference words before a number', () => {
+    const lines = [
+      'Hotel',
+      'Room 101',
+      'Invoice #4521',
+      'Version 2.0',
+      'Night 1: $120',
+      'Night 2: $120',
+      'sum',
+    ]
+    expect(results(lines)[6]).toBe('240 USD')
+  })
+
+  it('dates written with month names', () => {
+    expect(results(['Trip on Nov 30', 'March 2026', 'Rent in May 900', 'sum'])[3]).toBe('900')
+  })
+
+  it('a heading like "Day 3" or "Flight 302"', () => {
+    expect(results(['Day 3', 'Flight 302', 'pay day 50', 'flight 350 gbp', 'sum'])[4]).toBe(
+      '400 GBP',
+    )
+  })
+
+  it('amounts in text still count', () => {
+    expect(results(['apples 50', 'bananas 30', 'sum'])[2]).toBe('80')
+    expect(results(['transporte Kaisa 2000', 'envelope 5', 'sum'])[2]).toBe('2005')
+  })
+})
+
+describe('data rates', () => {
+  it('converts between bits and bytes per second', () => {
+    expect(result('100 Mbps in MB/s')).toBe('12.5 MB/s')
+    expect(result('10 MBps in Mbps')).toBe('80 Mbps')
+    expect(result('1 Gbps in Mbps')).toBe('1000 Mbps')
+  })
+
+  it('combines with sizes and times', () => {
+    expect(result('1 GB / 10 s')).toBe('100 MB/s')
+    expect(result('500 MB / 10 MB/s')).toBe('50 s')
+    expect(result('100 Mbps * 1 h')).toBe('45 GB')
+    expect(result('4 GB / 50 Mbps in min')).toBe('10.6666666667 min')
+  })
+})
+
+describe('readable derived results', () => {
+  it('times use the largest whole unit', () => {
+    expect(result('100 km / 50 km/h')).toBe('2 h')
+    expect(result('100 km / 60 km/h')).toBe('100 min')
+  })
+})
+
+describe('days and moments', () => {
+  it('a day shows only the date; a moment shows the time', () => {
+    const now = new Date(2026, 2, 11, 9, 30)
+    expect(result('today', { now })).toBe('3/11/2026')
+    expect(result('today + 2 days', { now })).toBe('3/13/2026')
+    expect(result('today + 3 hours', { now })).toBe('3/11/2026, 3:00:00 AM')
+    expect(result('now', { now })).toBe('3/11/2026, 9:30:00 AM')
   })
 })
