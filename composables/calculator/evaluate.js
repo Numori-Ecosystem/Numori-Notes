@@ -100,6 +100,8 @@ class Evaluator {
         const live = node.keyword === 'now' || node.keyword === 'time'
         return date(getDateFromKeyword(node.keyword, this.ctx.now), live ? { live } : {})
       }
+      case 'dateLiteral':
+        return date(dateFromParts(node, this.ctx.dateFormat))
       case 'aggregate':
         if (!this.env) fail('Nothing to aggregate')
         return aggregate(node.op, this.env, this.ctx, node.filter)
@@ -419,6 +421,29 @@ class Evaluator {
   }
 }
 
+// Local midnight of a written date. Year-first dates are year-month-day.
+// Otherwise the user's date format decides between day/month and month/day,
+// unless only the other reading is a real date: 12/31/2026 is 31 December
+// whichever the preference.
+const dateFromParts = ({ parts, iso }, dateFormat) => {
+  const make = (year, month, day) => {
+    const d = new Date(year, month - 1, day)
+    const valid = d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day
+    return valid ? d.getTime() : null
+  }
+  if (iso) {
+    const ms = make(...parts)
+    if (ms === null) fail('Not a valid date')
+    return ms
+  }
+  const [first, second, year] = parts
+  const dayFirst = make(year, second, first)
+  const monthFirst = make(year, first, second)
+  const ms = dateFormat?.startsWith('MM') ? (monthFirst ?? dayFirst) : (dayFirst ?? monthFirst)
+  if (ms === null) fail('Not a valid date')
+  return ms
+}
+
 // Seconds as the largest whole unit: "2 weeks", "3 days"; otherwise days
 const DURATION_UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second']
 
@@ -453,6 +478,7 @@ export const isLiteral = (node) => {
   switch (node.t) {
     case 'num':
     case 'ident':
+    case 'dateLiteral':
       return true
     case 'unary':
       return node.op !== '~' && isLiteral(node.node)

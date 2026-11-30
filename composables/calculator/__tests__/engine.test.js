@@ -662,3 +662,52 @@ describe('subtotals', () => {
     expect(results(['100', 'half = sum / 2', 'sum'])[2]).toBe('150')
   })
 })
+
+describe('written dates', () => {
+  it('reads ISO dates', () => {
+    expect(result('2026-03-11')).toBe('3/11/2026, 12:00:00 AM')
+    expect(result('2026-03-11 - 2026-01-01')).toBe('69 days')
+    expect(result('2026-02-30')).toBeNull()
+  })
+
+  it('reads day/month dates by the date format preference', () => {
+    expect(result('11/03/2026')).toBe('3/11/2026, 12:00:00 AM')
+    expect(result('11.03.2026')).toBe('3/11/2026, 12:00:00 AM')
+    expect(result('11/03/2026', { dateFormat: 'MM/DD/YYYY' })).toBe('11/3/2026, 12:00:00 AM')
+  })
+
+  it('uses the only valid reading when one order is impossible', () => {
+    expect(result('12/31/2026')).toBe('12/31/2026, 12:00:00 AM')
+    expect(result('31/12/2026', { dateFormat: 'MM/DD/YYYY' })).toBe('12/31/2026, 12:00:00 AM')
+    expect(result('31/31/2026')).toBeNull()
+  })
+
+  it('date arithmetic works on written dates', () => {
+    expect(result('11/03/2026 + 1 week')).toBe('3/18/2026, 12:00:00 AM')
+  })
+
+  it('a date in text is not arithmetic and is not added up', () => {
+    expect(results(['Due 2026-03-11', 'Paid 11/03/2026', '100', 'sum'])[3]).toBe('100')
+  })
+
+  it('without a four-digit year it stays arithmetic', () => {
+    expect(result('11/03')).toBe('3.6666666667')
+    expect(result('10/2/5')).toBe('1')
+  })
+})
+
+describe('times and ratios in text', () => {
+  it('are not labels and add nothing to sums', () => {
+    expect(results(['Meeting at 10:30', 'Ratio 16:9', '100', 'sum'])).toEqual([
+      null,
+      null,
+      '100',
+      '100',
+    ])
+  })
+
+  it('labels still work', () => {
+    expect(result('Rent: 900')).toBe('900')
+    expect(result('Total: 2 + 3')).toBe('5')
+  })
+})

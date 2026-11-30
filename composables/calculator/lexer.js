@@ -6,6 +6,8 @@
 //   unit  { unit, name }      km, miles per gallon, sq ft, l/100km, °, MB (longest match)
 //   sym   { code }            $, €, R$, NZ$ (currency symbols)
 //   word  { text }            identifiers and keywords: x, sum, in, plus, sqrt, eur
+//   date  { parts, iso }      2026-03-11 (ISO), 11/03/2026 or 11.03.2026 (order
+//                             decided later from the date format preference)
 //   op    { text }            + - * / ^ ** % ( ) & | << >> >>> ~
 //   other { text }            only in lenient mode: a character the language doesn't use
 //
@@ -45,6 +47,10 @@ const NUMBER_RE = new RegExp(
     String.raw`|\.${DIGITS}(?:[eE][+-]?\d+)?`,
   'y',
 )
+// A date with a four-digit year: 2026-03-11, 11/03/2026, 11.03.2026, 2026/03/11.
+// Without the year ("11/03") it stays arithmetic.
+const DATE_RE =
+  /(?:\d{4}-\d{1,2}-\d{1,2}|\d{4}([/.])\d{1,2}\1\d{1,2}|\d{1,2}([/.])\d{1,2}\2\d{4})(?![\d./-])/y
 const WORD_RE = /[\p{L}_][\p{L}\p{N}_]*/uy
 const WORD_START_RE = /[\p{L}_°]/u
 
@@ -96,6 +102,14 @@ export const tokenize = (input, { lenient = false, limit = Infinity } = {}) => {
     const sym = matchAt(SYMBOL_RE, input, i)
     if (sym) {
       push({ type: 'sym', code: currencyMap[sym[0]] }, sym[0].length)
+      continue
+    }
+
+    const dateMatch = /\d/.test(ch) ? matchAt(DATE_RE, input, i) : null
+    if (dateMatch) {
+      const text = dateMatch[0]
+      const parts = text.split(/[-/.]/).map(Number)
+      push({ type: 'date', parts, iso: text.includes('-') || /^\d{4}/.test(text) }, text.length)
       continue
     }
 

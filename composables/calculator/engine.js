@@ -130,8 +130,10 @@ const evaluateLine = (line, env, ctx) => {
   }
 
   // Label with calculation (but not time format like "2:30")
+  // A colon between digits is a time or ratio ("10:30", "16:9"), not a label
   const labelMatch = input.match(/^([^:]+):\s*(.+)$/)
-  if (labelMatch && labelMatch[2] && !/^\d+$/.test(labelMatch[1].trim())) {
+  const isTimeOrRatio = labelMatch && /\d$/.test(labelMatch[1]) && /^\d/.test(labelMatch[2])
+  if (labelMatch && labelMatch[2] && !isTimeOrRatio && !/^\d+$/.test(labelMatch[1].trim())) {
     line.type = 'label'
     try {
       const result = evaluateExpression(labelMatch[2].trim(), env, ctx)
@@ -197,6 +199,8 @@ const evaluateLine = (line, env, ctx) => {
  * @param {boolean} [options.showResultsInCodeBlocks] evaluate lines inside ``` fences too
  * @param {Record<string, number>} [options.rates] exchange rates relative to 1 USD
  *   (default: built-in fallback rates)
+ * @param {string} [options.dateFormat] the user's date format; decides whether 11/03/2026
+ *   is 11 March (DD/MM/YYYY, the default) or November 3 (MM/DD/YYYY)
  * @param {string} [options.defaultCurrency] currency of plain numbers converted to a
  *   currency, e.g. "100 in EUR" (default: USD)
  * @param {Date} [options.now] what "now", "today", etc. mean (default: current time)

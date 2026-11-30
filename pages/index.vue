@@ -404,6 +404,7 @@ const evaluateLinesForExport = (lines) => {
   return evaluateLines(lines, {
     showResultsInCodeBlocks: prefs.showResultsInCodeBlocks ?? false,
     defaultCurrency: prefs.currency,
+    dateFormat: prefs.dateFormat,
   }).map(
     (line) => (line.result ? { ...line, result: formatDisplay(line.result, null, prefs) } : line),
   )

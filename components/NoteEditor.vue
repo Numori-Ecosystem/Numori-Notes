@@ -467,7 +467,7 @@ watch(() => props.localePreferences, () => {
   }
 }, { deep: true })
 
-watch(() => [props.localePreferences?.showResultsInCodeBlocks, props.localePreferences?.currency], () => {
+watch(() => [props.localePreferences?.showResultsInCodeBlocks, props.localePreferences?.currency, props.localePreferences?.dateFormat], () => {
   updateLines(localContent.value)
   updateInlineDecorations()
 })
@@ -672,6 +672,7 @@ const updateLines = (text) => {
   rawLines.value = evaluateLines(lines, {
     showResultsInCodeBlocks: props.localePreferences?.showResultsInCodeBlocks ?? false,
     defaultCurrency: props.localePreferences?.currency,
+    dateFormat: props.localePreferences?.dateFormat,
   })
   reformatDisplay()
 }

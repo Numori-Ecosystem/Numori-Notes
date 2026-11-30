@@ -375,6 +375,11 @@ class Parser {
       return { t: 'num', value: t.value, scaled: t.scaled }
     }
 
+    if (t.type === 'date') {
+      this.pos++
+      return { t: 'dateLiteral', parts: t.parts, iso: t.iso }
+    }
+
     if (t.type === 'sym') {
       // "$30", "€1.5M"
       this.pos++

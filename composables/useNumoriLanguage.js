@@ -118,6 +118,8 @@ const classify = (token, next, third, advance) => {
   switch (token.type) {
     case 'num':
       return 'number'
+    case 'date':
+      return 'typeName'
     case 'unit':
     case 'sym':
       return 'unit'
