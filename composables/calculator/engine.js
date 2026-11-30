@@ -21,7 +21,7 @@ const PURE_MATH_RE = /^[\d\s.,_+\-*/^%()<>=!&|~]+$/
 
 // Lines that might be a clock or time zone conversion: "PST time",
 // "time in Tokyo", "2:30 pm HKT in Berlin"
-const MAYBE_TIMEZONE_RE = /\btime\b|^\d{1,2}:\d{2}/i
+const MAYBE_TIMEZONE_RE = /\btime\b|^\d{1,2}(?::\d{2}|\s*[ap]m\b)/i
 
 const ASSIGNMENT_RE = /^([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)\s*(.*)$/
 
@@ -58,7 +58,7 @@ const evaluateExpression = (input, env, ctx) => {
     const tz = handleTimezoneExpression(clean, ctx)
     if (tz) {
       const extra = { display: tz.display }
-      if (tz.liveTime) Object.assign(extra, { live: true, iana: tz.iana ?? null })
+      if (tz.liveTime) Object.assign(extra, { live: true, timeZone: tz.timeZone })
       return { value: date(tz.value, extra), literal: false }
     }
   }
@@ -88,7 +88,7 @@ const evaluateLine = (line, env, ctx) => {
     if (value.k === 'date') line.isDateTime = true
     if (value.live) {
       line.liveTime = true
-      line.iana = value.iana ?? null
+      line.timeZone = value.timeZone ?? null
     }
     env.values[env.index] = value
     ctx.previousResult = value
@@ -164,7 +164,7 @@ const evaluateLine = (line, env, ctx) => {
  *   currency, e.g. "100 in EUR" (default: USD)
  * @param {Date} [options.now] what "now", "today", etc. mean (default: current time)
  * @returns {{ input: string, result: string | null, error: null, type: string,
- *   hideResult?: boolean, liveTime?: boolean, iana?: string | null,
+ *   hideResult?: boolean, liveTime?: boolean, timeZone?: string | null,
  *   isDateTime?: boolean }[]}
  */
 export const evaluateLines = (inputLines, options = {}) => {

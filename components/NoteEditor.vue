@@ -500,7 +500,7 @@ const tickLiveTime = () => {
   for (const line of raw) {
     if (!line.liveTime) continue
     const now = new Date()
-    line.result = formatLiveTime(now, line.iana)
+    line.result = formatLiveTime(now, line.timeZone)
     line.value = now.getTime()
   }
   reformatDisplay()

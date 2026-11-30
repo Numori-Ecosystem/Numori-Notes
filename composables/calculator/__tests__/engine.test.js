@@ -209,7 +209,8 @@ describe('fixed: date format does not depend on the device locale', () => {
 
 describe('fixed: time zone conversion', () => {
   it('converts to cities using their real offset', () => {
-    expect(result('3:00 pm EST in Bangkok')).toBe('3:00 AM')
+    // 3 pm EST is 3 am the next day in Bangkok
+    expect(result('3:00 pm EST in Bangkok')).toBe('7/16/2026, 3:00:00 AM')
     expect(result('12:00 pm UTC in Tokyo')).toBe('9:00 PM')
   })
 
@@ -488,5 +489,47 @@ describe('unit names match the amount', () => {
   it('abbreviations stay as written', () => {
     expect(result('1 km * 3')).toBe('3 km')
     expect(result('1 h * 2')).toBe('2 h')
+  })
+})
+
+describe('time zones', () => {
+  it('abbreviations are fixed offsets; cities follow daylight saving', () => {
+    expect(result('PST time', { now: SUMMER })).toBe('7/15/2026, 4:00:00 AM')
+    expect(result('PDT time', { now: SUMMER })).toBe('7/15/2026, 5:00:00 AM')
+    expect(result('Los Angeles time', { now: SUMMER })).toBe('7/15/2026, 5:00:00 AM')
+    expect(result('Los Angeles time', { now: WINTER })).toBe('1/15/2026, 4:00:00 AM')
+    expect(result('IST time', { now: SUMMER })).toBe('7/15/2026, 5:30:00 PM')
+  })
+
+  it('live clock lines carry their zone', () => {
+    const [abbr, city] = evaluateLines(['PST time', 'time in Tokyo'], { now: SUMMER })
+    expect(abbr.liveTime).toBe(true)
+    expect(abbr.timeZone).toBe('-08:00')
+    expect(city.timeZone).toBe('Asia/Tokyo')
+  })
+
+  it('converts from a city, respecting daylight saving at the source', () => {
+    expect(result('9:00 am London in Tokyo', { now: SUMMER })).toBe('5:00 PM')
+    expect(result('9:00 am London in Tokyo', { now: WINTER })).toBe('6:00 PM')
+    expect(result('9 am new york in london', { now: SUMMER })).toBe('2:00 PM')
+  })
+
+  it('accepts 24-hour times and a bare hour with am/pm', () => {
+    expect(result('14:00 UTC in IST')).toBe('7:30 PM')
+    expect(result('9 pm UTC in GMT')).toBe('9:00 PM')
+    expect(result('13 pm UTC in Tokyo')).toBeNull()
+  })
+
+  it('shows the date when the converted time is on another day', () => {
+    expect(result('11 pm UTC in Tokyo', { now: SUMMER })).toBe('7/16/2026, 8:00:00 AM')
+    expect(result('1:00 am Tokyo in London', { now: WINTER })).toBe('1/14/2026, 4:00:00 PM')
+  })
+
+  it('works in a label', () => {
+    expect(result('Call: 9 am London in New York', { now: WINTER })).toBe('4:00 AM')
+  })
+
+  it('times are not added up', () => {
+    expect(results(['5', '2:30 pm HKT in Berlin', 'sum'])[2]).toBe('5')
   })
 })

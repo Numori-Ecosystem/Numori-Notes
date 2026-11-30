@@ -4,7 +4,7 @@
 //   { k: 'pct',   v }            percentage: v = 5 means 5%
 //   { k: 'money', v, cur }       amount in a currency code
 //   { k: 'qty',   v, u, name }   amount in a unit (u from units.js; name as written)
-//   { k: 'date',  ms }           point in time (optional `display`, `live`, `iana`)
+//   { k: 'date',  ms }           point in time (optional `display`, `live`, `timeZone`)
 import { formatResult } from './math'
 import { formatDateTime } from './datetime'
 import { lookupUnit } from './units'
