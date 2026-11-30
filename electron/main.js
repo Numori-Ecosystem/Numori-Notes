@@ -1,8 +1,10 @@
 import { app, BrowserWindow, shell, ipcMain, dialog, protocol, net, Menu } from 'electron'
 import { join, extname, normalize } from 'node:path'
 import { readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { CSP_HEADER, buildCsp } from './csp.js'
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
 const SUPPORTED_EXTENSIONS = ['.num', '.txt', '.md', '.csv']
@@ -138,6 +140,29 @@ function createWindow() {
   }
 }
 
+// Content Security Policy for the app's pages (see csp.js), from the built index.html
+let cspPolicy = null
+const getCspPolicy = () => {
+  if (cspPolicy === null) {
+    try {
+      cspPolicy = buildCsp(readFileSync(join(STATIC_DIR, 'index.html'), 'utf8'))
+    } catch {
+      cspPolicy = ''
+    }
+  }
+  return cspPolicy
+}
+
+// Add the policy header to HTML responses
+const withCsp = (response) => {
+  const policy = getCspPolicy()
+  if (!policy || !(response.headers.get('content-type') || '').includes('text/html'))
+    return response
+  const headers = new Headers(response.headers)
+  headers.set(CSP_HEADER, policy)
+  return new Response(response.body, { status: response.status, headers })
+}
+
 app.whenReady().then(async () => {
   // Handle the custom 'app://' protocol — serves files from the Nuxt static build directory.
   // This makes absolute paths like /_nuxt/entry.js resolve to .output/public/_nuxt/entry.js
@@ -161,16 +186,16 @@ app.whenReady().then(async () => {
     // SPA fallback: if the file doesn't exist, serve index.html
     // This prevents 404s and lets the client-side router handle all routes
     const fileUrl = pathToFileURL(resolvedPath).href
+    const indexHtml = () =>
+      net.fetch(pathToFileURL(join(STATIC_DIR, 'index.html')).href).then(withCsp)
     return net
       .fetch(fileUrl)
       .then((response) => {
-        if (response.ok) return response
+        if (response.ok) return withCsp(response)
         // File not found — fall back to index.html (SPA catch-all)
-        return net.fetch(pathToFileURL(join(STATIC_DIR, 'index.html')).href)
+        return indexHtml()
       })
-      .catch(() => {
-        return net.fetch(pathToFileURL(join(STATIC_DIR, 'index.html')).href)
-      })
+      .catch(indexHtml)
   })
 
   // Build a custom macOS menu without File and View

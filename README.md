@@ -577,6 +577,18 @@ Shared notes use a completely separate key derived from a share-specific passwor
 
 On the first sync after E2E deployment, the client detects unencrypted (legacy) notes from the server by checking whether the `content` field parses as a `{ iv, ct }` JSON object. Legacy notes are used as-is locally and then re-uploaded encrypted in a one-time migration pass with a progress indicator.
 
+### Content Security Policy
+
+The web server (`server/plugins/csp.js`) and the desktop app (`electron/main.js`)
+send a Content Security Policy built by `electron/csp.js`: scripts only from the
+app itself (inline ones allowed by hash, never `'unsafe-inline'` or `eval`),
+`'wasm-unsafe-eval'` for Automerge, and network access limited to the app, its
+API and sync service and the exchange-rate providers. It is currently sent as
+`Content-Security-Policy-Report-Only`, so violations appear in the browser
+console without blocking anything; set `REPORT_ONLY = false` in
+`electron/csp.js` to enforce it once a release has run cleanly. The native
+mobile apps don't send it yet.
+
 ### Known security limitations
 
 The following items are known trade-offs or areas for future improvement:
