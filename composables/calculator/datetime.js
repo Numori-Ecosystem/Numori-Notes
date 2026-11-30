@@ -4,7 +4,6 @@
 // "h:mm AM"), whatever the device locale. useDisplayFormatter parses that
 // format and applies the user's date/time preferences.
 import { timezoneOffsets, cityTimezones, tzAbbrToIANA } from './constants'
-import { evaluateMath, formatResult } from './math'
 
 const HOUR_MS = 3_600_000
 
@@ -171,28 +170,10 @@ export const handleTimezoneExpression = (input, ctx) => {
   return null
 }
 
-// ---- Date/Time handling ----
+// ---- Date keywords and calendar arithmetic ----
 
-const DATE_KEYWORDS = [
-  'now',
-  'time',
-  'today',
-  'yesterday',
-  'tomorrow',
-  'next week',
-  'last week',
-  'next month',
-  'last month',
-  'next year',
-  'last year',
-]
-// Longest first so "next week" is replaced before "week"-like fragments
-const SORTED_KEYWORDS = [...DATE_KEYWORDS].sort((a, b) => b.length - a.length)
-
-const DURATION_RE =
-  /(\d+(?:\.\d+)?)\s*(second|seconds|sec|minute|minutes|min(?!us)|hour|hours|day|days|week|weeks|month|months|year|years)\b/gi
-
-const getDateFromKeyword = (keyword, now) => {
+/** Timestamp for "now", "today", "next week", … relative to `now`, or null. */
+export const getDateFromKeyword = (keyword, now) => {
   const kw = keyword.toLowerCase().trim()
   const date = new Date(now.getTime())
   if (kw === 'now' || kw === 'time') return date.getTime()
@@ -202,87 +183,26 @@ const getDateFromKeyword = (keyword, now) => {
   else if (kw === 'tomorrow') date.setDate(date.getDate() + 1)
   else if (kw === 'next week') date.setDate(date.getDate() + 7)
   else if (kw === 'last week') date.setDate(date.getDate() - 7)
-  else if (kw === 'next month') date.setMonth(date.getMonth() + 1)
-  else if (kw === 'last month') date.setMonth(date.getMonth() - 1)
-  else if (kw === 'next year') date.setFullYear(date.getFullYear() + 1)
-  else if (kw === 'last year') date.setFullYear(date.getFullYear() - 1)
+  else if (kw === 'next month') return addCalendarMonths(date.getTime(), 1)
+  else if (kw === 'last month') return addCalendarMonths(date.getTime(), -1)
+  else if (kw === 'next year') return addCalendarMonths(date.getTime(), 12)
+  else if (kw === 'last year') return addCalendarMonths(date.getTime(), -12)
   else return null
   return date.getTime()
 }
 
-const durationMs = (amount, unit) => {
-  const u = unit.toLowerCase()
-  if (u === 'second' || u === 'seconds' || u === 'sec') return amount * 1000
-  if (u.startsWith('min')) return amount * 60_000
-  if (u === 'hour' || u === 'hours') return amount * HOUR_MS
-  if (u === 'day' || u === 'days') return amount * 86_400_000
-  if (u === 'week' || u === 'weeks') return amount * 604_800_000
-  if (u === 'month' || u === 'months') return amount * 2_592_000_000
-  return amount * 31_536_000_000 // year(s)
-}
-
-// Largest whole unit that expresses a duration exactly, e.g. "2 weeks"
-const formatDuration = (ms) => {
-  const seconds = ms / 1000
-  const days = seconds / 86400
-  const candidates = [
-    [days / 365, 'year'],
-    [days / 30, 'month'],
-    [days / 7, 'week'],
-    [days, 'day'],
-    [seconds / 3600, 'hour'],
-    [seconds / 60, 'minute'],
-    [seconds, 'second'],
-  ]
-  for (const [amount, unit] of candidates) {
-    if (amount >= 1 && Number.isInteger(amount))
-      return `${amount} ${unit}${amount === 1 ? '' : 's'}`
-  }
-  return `${formatResult(days)} days`
-}
-
-export const handleDateExpression = (input, ctx) => {
-  const hasDateKeyword = DATE_KEYWORDS.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(input))
-  const hasTimePeriod = new RegExp(DURATION_RE.source, 'i').test(input)
-  if (!hasDateKeyword && !hasTimePeriod) return null
-
-  let expression = input
-  for (const keyword of SORTED_KEYWORDS) {
-    const regex = new RegExp(`\\b${keyword}\\b`, 'gi')
-    if (regex.test(expression)) {
-      const timestamp = getDateFromKeyword(keyword, ctx.now)
-      if (timestamp !== null) expression = expression.replace(regex, `(${timestamp})`)
-    }
-  }
-
-  expression = expression.replace(
-    DURATION_RE,
-    (_, amount, unit) => `(${durationMs(parseFloat(amount), unit)})`,
-  )
-
-  try {
-    const result = evaluateMath(expression, ctx)
-    if (!hasDateKeyword) return { value: result, display: formatDuration(result) }
-    const isLive = /^\s*(now|time)\s*$/i.test(input)
-    return {
-      value: result,
-      display: formatDateTime(new Date(result)),
-      isDateTime: true,
-      ...(isLive && { liveTime: true }),
-    }
-  } catch (_e) {
-    const inputLower = input.toLowerCase().trim()
-    const timestamp = getDateFromKeyword(inputLower, ctx.now)
-    if (timestamp !== null) {
-      const date = new Date(timestamp)
-      const isLive = inputLower === 'now' || inputLower === 'time'
-      return {
-        value: timestamp,
-        display: isLive ? formatDateTime(date) : formatDate(date),
-        isDateTime: true,
-        ...(isLive && { liveTime: true }),
-      }
-    }
-  }
-  return null
+/**
+ * Add whole calendar months to a timestamp ("today + 2 months" is the same
+ * day two months later). The day is clamped to the end of a shorter month:
+ * Jan 31 + 1 month is Feb 28, not Mar 3. Null if months isn't whole.
+ */
+export const addCalendarMonths = (ms, months) => {
+  if (!Number.isInteger(months)) return null
+  const date = new Date(ms)
+  const day = date.getDate()
+  date.setDate(1)
+  date.setMonth(date.getMonth() + months)
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+  date.setDate(Math.min(day, lastDay))
+  return date.getTime()
 }

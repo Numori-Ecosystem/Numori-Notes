@@ -1,0 +1,416 @@
+// Evaluator: syntax tree → typed value (see values.js).
+//
+// Units, currencies, percentages and dates keep their meaning through every
+// operation, so "5 km + 500 m", "€10 + $5", "100 + 20%" and "today + 3 days"
+// need no special cases. Anything without a sensible meaning ("5 km + $3",
+// "€5 × €5") is an error, and the line gets no result.
+import { getVariable } from './context'
+import { convertCurrency } from './currency'
+import { addCalendarMonths, getDateFromKeyword } from './datetime'
+import { AMOUNT_FUNCTIONS, CONSTANT_VALUES, NUMBER_FUNCTIONS, TRIG_FUNCTIONS } from './math'
+import {
+  combineDims,
+  convertAmount,
+  derivedUnit,
+  dimsKey,
+  lookupUnit,
+  powDims,
+  unitSi,
+} from './units'
+import { ValueError, date, money, num, pct, qty, withAmount } from './values'
+import { aggregate } from './aggregation'
+
+const fail = (message) => {
+  throw new ValueError(message)
+}
+
+const RADIAN = lookupUnit('rad')
+const SECOND = lookupUnit('s')
+const DAY = lookupUnit('day')
+
+/**
+ * Evaluate a syntax tree.
+ *
+ * @param {object} node from parse()
+ * @param {object} ctx evaluation context (context.js)
+ * @param {{ index: number, lines: object[], values: object[] }} [env]
+ *   the note so far, for sum/sub/average
+ */
+export const evaluate = (node, ctx, env) => new Evaluator(ctx, env).eval(node)
+
+class Evaluator {
+  constructor(ctx, env) {
+    this.ctx = ctx
+    this.env = env
+  }
+
+  eval(node) {
+    switch (node.t) {
+      case 'num':
+        return num(node.value)
+      case 'group':
+        return this.eval(node.node)
+      case 'withUnit':
+        return this.withUnit(this.eval(node.node), node.unit, node.name)
+      case 'withCurrency': {
+        const value = this.eval(node.node)
+        if (value.k !== 'num') fail('A currency needs a plain amount')
+        return money(value.v, node.code)
+      }
+      case 'percent': {
+        const value = this.eval(node.node)
+        if (value.k !== 'num') fail('A percentage needs a plain number')
+        return pct(value.v)
+      }
+      case 'compound':
+        return this.compound(node.parts.map((p) => this.eval(p)))
+      case 'unary':
+        return this.unary(node.op, this.eval(node.node))
+      case 'binary':
+        return this.binary(node.op, this.eval(node.left), this.eval(node.right))
+      case 'percentOf':
+        return this.percentOf(node.rel, this.eval(node.percent), this.eval(node.right))
+      case 'percentWhole':
+        return this.percentWhole(node.rel, this.eval(node.percent), this.eval(node.right))
+      case 'asPercent':
+        return this.asPercent(node.rel, this.eval(node.left), this.eval(node.right))
+      case 'convert':
+        return this.convert(this.eval(node.node), node.target)
+      case 'call':
+        return this.call(node, this.eval(node.arg))
+      case 'ident':
+        return this.ident(node.name)
+      case 'date': {
+        const live = node.keyword === 'now' || node.keyword === 'time'
+        return date(getDateFromKeyword(node.keyword, this.ctx.now), live ? { live } : {})
+      }
+      case 'aggregate':
+        if (!this.env) fail('Nothing to aggregate')
+        return aggregate(node.op, this.env, this.ctx, node.filter)
+      default:
+        return fail(`Unknown node ${node.t}`)
+    }
+  }
+
+  // ---- Identifiers ----
+
+  ident(name) {
+    const variable = getVariable(this.ctx, name)
+    if (variable !== undefined) return variable
+    const lower = name.toLowerCase()
+    if (lower === 'prev') {
+      if (!this.ctx.previousResult) fail('No previous result')
+      return this.ctx.previousResult
+    }
+    if (lower in CONSTANT_VALUES) return num(CONSTANT_VALUES[lower])
+    return fail(`Unknown name "${name}"`)
+  }
+
+  // ---- Units ----
+
+  withUnit(value, unit, name) {
+    if (value.k !== 'num') fail('A unit needs a plain amount')
+    return qty(value.v, unit, name)
+  }
+
+  toUnit(value, unit) {
+    return convertAmount(value.v, value.u, unit, this.ctx)
+  }
+
+  // "1 meter 20 cm" → in the smallest unit written: 120 cm
+  compound(parts) {
+    const smallest = parts.reduce((a, b) => (unitSi(b.u, this.ctx) < unitSi(a.u, this.ctx) ? b : a))
+    const total = parts.reduce((sum, p) => sum + this.toUnit(p, smallest.u), 0)
+    return qty(total, smallest.u, smallest.name)
+  }
+
+  // ---- Operators ----
+
+  unary(op, value) {
+    if (op === '+') return value
+    if (op === '~') {
+      if (value.k !== 'num') fail('~ needs a plain number')
+      return num(~value.v)
+    }
+    if (value.k === 'date') fail('Cannot negate a date')
+    return withAmount(value, -value.v)
+  }
+
+  binary(op, a, b) {
+    switch (op) {
+      case '+':
+        return this.add(a, b, 1)
+      case '-':
+        return this.add(a, b, -1)
+      case '*':
+        return this.multiply(a, b)
+      case '/':
+        return this.divide(a, b)
+      case 'mod':
+        if (b.k !== 'num' || a.k === 'date') fail('mod needs a plain divisor')
+        return withAmount(a, a.v % b.v)
+      case '^':
+        return this.power(a, b)
+      default:
+        return this.bitwise(op, a, b)
+    }
+  }
+
+  bitwise(op, a, b) {
+    if (a.k !== 'num' || b.k !== 'num') fail(`${op} needs plain numbers`)
+    const x = a.v
+    const y = b.v
+    if (op === '|') return num(x | y)
+    if (op === '&') return num(x & y)
+    if (op === 'xor') return num(x ^ y)
+    if (op === '<<') return num(x << y)
+    if (op === '>>') return num(x >> y)
+    return num(x >>> y)
+  }
+
+  // A percentage used as an ordinary number is its fraction: 5% → 0.05
+  fraction(value) {
+    return value.k === 'pct' ? num(value.v / 100) : value
+  }
+
+  add(a, b, sign) {
+    if (a.k === 'date' || b.k === 'date') return this.addDate(a, b, sign)
+
+    // "100 + 20%" → 120, "$50 - 10%" → $45
+    if (b.k === 'pct' && a.k !== 'pct') return withAmount(a, a.v * (1 + (sign * b.v) / 100))
+    if (a.k === 'pct' && b.k === 'pct') return pct(a.v + sign * b.v)
+    a = this.fraction(a)
+
+    if (a.k === 'num' && b.k === 'num') return num(a.v + sign * b.v)
+    // A plain number takes the unit or currency of the other side
+    if (b.k === 'num') return withAmount(a, a.v + sign * b.v)
+    if (a.k === 'num') return withAmount(b, a.v + sign * b.v)
+
+    if (a.k === 'money' && b.k === 'money') {
+      return money(a.v + sign * convertCurrency(b.v, b.cur, a.cur, this.ctx.rates), a.cur)
+    }
+    if (a.k === 'qty' && b.k === 'qty') {
+      if (a.u.cat === 'temperature' && a.u.temp !== b.u.temp) {
+        fail('Cannot add temperatures in different units')
+      }
+      return withAmount(a, a.v + sign * this.toUnit(b, a.u))
+    }
+    return fail('Cannot add these values')
+  }
+
+  addDate(a, b, sign) {
+    // date − date → how long between them
+    if (a.k === 'date' && b.k === 'date') {
+      if (sign > 0) fail('Cannot add two dates')
+      return durationOf((a.ms - b.ms) / 1000)
+    }
+    const [when, period] = a.k === 'date' ? [a, b] : [b, a]
+    if (b.k === 'date' && sign < 0) fail('Cannot subtract a date')
+    if (period.k !== 'qty' || period.u.cat !== 'time') fail('Add a duration to a date')
+
+    // Months and years follow the calendar: "today + 1 month" is the same day next month
+    const unit = period.u.key.toLowerCase()
+    const months = unit.startsWith('month')
+      ? period.v
+      : unit.startsWith('year')
+        ? period.v * 12
+        : null
+    if (months !== null) {
+      const ms = addCalendarMonths(when.ms, sign * months)
+      if (ms !== null) return date(ms)
+    }
+    return date(when.ms + sign * this.toUnit(period, SECOND) * 1000)
+  }
+
+  multiply(a, b) {
+    if (a.k === 'date' || b.k === 'date') fail('Cannot multiply a date')
+    // "100 * 5%" → 5, "5% of" is handled separately
+    if (b.k === 'pct' && a.k !== 'pct') return withAmount(a, (a.v * b.v) / 100)
+    if (a.k === 'pct' && b.k !== 'pct') return withAmount(b, (a.v * b.v) / 100)
+    if (a.k === 'pct' && b.k === 'pct') return pct((a.v * b.v) / 100)
+
+    if (a.k === 'num') return withAmount(b, a.v * b.v)
+    if (b.k === 'num') return withAmount(a, a.v * b.v)
+    if (a.k === 'qty' && b.k === 'qty') return this.combineUnits(a, b, 1)
+    return fail('Cannot multiply these values')
+  }
+
+  divide(a, b) {
+    if (a.k === 'date' || b.k === 'date') fail('Cannot divide a date')
+    if (b.k === 'pct') {
+      if (a.k === 'pct') return num(a.v / b.v)
+      return withAmount(a, a.v / (b.v / 100))
+    }
+    if (b.k === 'num') return withAmount(a, a.v / b.v)
+    if (a.k === 'num' || a.k === 'pct') fail('Cannot divide a number by a unit or currency')
+
+    if (a.k === 'money' && b.k === 'money') {
+      return num(a.v / convertCurrency(b.v, b.cur, a.cur, this.ctx.rates))
+    }
+    if (a.k === 'qty' && b.k === 'qty') {
+      // Same kind: a ratio. "1 h / 30 min" = 2
+      if (dimsKey(a.u.dims) === dimsKey(b.u.dims) && a.u.cat === b.u.cat) {
+        return num(a.v / this.toUnit(b, a.u))
+      }
+      // distance ÷ litres-per-100km: use km per litre
+      if (a.u.cat === 'length' && b.u.cat === 'fueleconomy' && dimsKey(b.u.dims) === 'L2') {
+        const kpl = lookupUnit('kpl')
+        return this.combineUnits(a, qty(this.toUnit(b, kpl), kpl), -1)
+      }
+      return this.combineUnits(a, b, -1)
+    }
+    return fail('Cannot divide these values')
+  }
+
+  // Product (sign 1) or quotient (sign -1) of two quantities: m × m = sq m,
+  // km ÷ h = km/h, miles ÷ mpg = gal
+  combineUnits(a, b, sign) {
+    if (a.u.cat === 'temperature' || b.u.cat === 'temperature') {
+      fail('Cannot multiply or divide temperatures')
+    }
+    const dims = combineDims(a.u.dims, b.u.dims, sign)
+    const aSi = unitSi(a.u, this.ctx)
+    const bSi = unitSi(b.u, this.ctx)
+    const si = sign > 0 ? aSi * bSi : aSi / bSi
+    const amount = sign > 0 ? a.v * b.v : a.v / b.v
+    if (dimsKey(dims) === '') return num(amount * si)
+    const fuel = sign < 0 && a.u.cat === 'volume' && b.u.cat === 'length'
+    const derived = derivedUnit(dims, si, { fuel })
+    if (!derived) fail('These units do not combine into a known quantity')
+    return qty(amount * derived.scale, derived.unit)
+  }
+
+  power(a, b) {
+    b = this.fraction(b)
+    if (b.k !== 'num') fail('The exponent must be a plain number')
+    a = this.fraction(a)
+    if (a.k === 'num') return num(a.v ** b.v)
+    // (5 m)^2 = 25 sq m
+    if (a.k === 'qty' && Number.isInteger(b.v) && b.v !== 0 && a.u.cat !== 'temperature') {
+      const dims = powDims(a.u.dims, b.v)
+      const derived = derivedUnit(dims, unitSi(a.u, this.ctx) ** b.v)
+      if (derived) return qty(a.v ** b.v * derived.scale, derived.unit)
+    }
+    return fail('Cannot raise this value to a power')
+  }
+
+  // ---- Percentages ----
+
+  // "5% of 30" = 1.5, "5% on 30" = 31.5, "5% off 30" = 28.5
+  percentOf(rel, p, whole) {
+    if (p.k !== 'pct') fail(`"${rel}" needs a percentage before it`)
+    if (whole.k === 'date' || whole.k === 'pct') fail('Not an amount')
+    const factor = rel === 'of' ? p.v / 100 : rel === 'on' ? 1 + p.v / 100 : 1 - p.v / 100
+    return withAmount(whole, whole.v * factor)
+  }
+
+  // "5% of what is 6" = 120, "5% on what is 6" ≈ 5.71, "5% off what is 6" ≈ 6.32
+  percentWhole(rel, p, part) {
+    if (p.k !== 'pct') fail(`"${rel}" needs a percentage before it`)
+    if (part.k === 'date' || part.k === 'pct') fail('Not an amount')
+    const factor = rel === 'of' ? p.v / 100 : rel === 'on' ? 1 + p.v / 100 : 1 - p.v / 100
+    return withAmount(part, part.v / factor)
+  }
+
+  // "50 as a % of 100" = 50, "70 as a % on 20" = 250, "20 as a % off 70" ≈ 71.43
+  asPercent(rel, a, b) {
+    const ratio = this.divide(a, b)
+    if (ratio.k !== 'num') fail('Compare values of the same kind')
+    const r = ratio.v
+    return num(rel === 'of' ? r * 100 : rel === 'on' ? (r - 1) * 100 : (1 - r) * 100)
+  }
+
+  // ---- Conversion ----
+
+  convert(value, target) {
+    if (target.kind === 'format') return this.format(value, target.format)
+
+    if (target.kind === 'currency') {
+      if (value.k === 'money') {
+        return money(convertCurrency(value.v, value.cur, target.code, this.ctx.rates), target.code)
+      }
+      // A plain number is taken to be in that currency
+      if (value.k === 'num') return money(value.v, target.code)
+      return fail('Only money converts to a currency')
+    }
+
+    if (value.k === 'qty') return qty(this.toUnit(value, target.unit), target.unit, target.name)
+    if (value.k === 'num') return qty(value.v, target.unit, target.name)
+    return fail('Only quantities convert to a unit')
+  }
+
+  format(value, format) {
+    if (value.k === 'date') fail('Cannot format a date as a number')
+    const v = value.v
+    if (format === 'sci') return num(v, v.toExponential())
+    const radix = { hex: 16, bin: 2, oct: 8 }[format]
+    const prefix = { hex: '0x', bin: '0b', oct: '0o' }[format]
+    const int = Math.round(v)
+    const digits = Math.abs(int).toString(radix).toUpperCase()
+    return num(v, `${int < 0 ? '-' : ''}${prefix}${digits}`)
+  }
+
+  // ---- Functions ----
+
+  call(node, arg) {
+    const { fn } = node
+    if (fn === 'fromunix') {
+      if (arg.k !== 'num') fail('fromunix needs a timestamp in seconds')
+      return date(arg.v * 1000)
+    }
+    if (fn in AMOUNT_FUNCTIONS) {
+      if (arg.k === 'date') fail('Not an amount')
+      return withAmount(arg, AMOUNT_FUNCTIONS[fn](arg.v))
+    }
+    if (fn in TRIG_FUNCTIONS) {
+      const radians =
+        arg.k === 'qty' && arg.u.cat === 'angular' ? this.toUnit(arg, RADIAN) : this.plain(arg)
+      return num(TRIG_FUNCTIONS[fn](radians))
+    }
+    const x = this.plain(arg)
+    if (fn === 'root') return num(Math.pow(x, 1 / node.base))
+    if (fn === 'logBase') return num(Math.log(x) / Math.log(node.base))
+    return num(NUMBER_FUNCTIONS[fn](x))
+  }
+
+  // The amount of a value, for functions of a plain number. sqrt($16) = 4.
+  plain(value) {
+    if (value.k === 'date') fail('Not an amount')
+    return value.k === 'pct' ? value.v / 100 : value.v
+  }
+}
+
+// Seconds as the largest whole unit: "2 weeks", "3 days"; otherwise days
+const DURATION_UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second']
+
+const durationOf = (seconds) => {
+  for (const name of DURATION_UNITS) {
+    const unit = lookupUnit(name)
+    const amount = seconds / unit.si
+    if (Math.abs(amount) >= 1 && Number.isInteger(amount)) {
+      return qty(amount, unit, Math.abs(amount) === 1 ? name : `${name}s`)
+    }
+  }
+  return qty(seconds / DAY.si, DAY, 'days')
+}
+
+/**
+ * True when the expression is just a value written down, with no operation:
+ * "42", "-£300", "5 km", "2k", "5%", or a variable name. Such lines hide their
+ * result, since it would repeat the input.
+ */
+export const isLiteral = (node) => {
+  switch (node.t) {
+    case 'num':
+    case 'ident':
+      return true
+    case 'unary':
+      return node.op !== '~' && isLiteral(node.node)
+    case 'withUnit':
+    case 'withCurrency':
+    case 'percent':
+      return node.node.t === 'num'
+    default:
+      return false
+  }
+}

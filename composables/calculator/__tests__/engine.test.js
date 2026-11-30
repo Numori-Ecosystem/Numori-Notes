@@ -314,7 +314,7 @@ describe('fixed: sums keep units', () => {
 
   it('temperatures only aggregate in the same unit', () => {
     expect(results(['68 f in c', '77 f in c', 'avg'])[2]).toBe('22.5 c')
-    expect(results(['68 f in c', '68 f in k', 'avg'])[2]).toBeNull()
+    expect(results(['68 f in c', '68 f in kelvin', 'avg'])[2]).toBeNull()
   })
 
   it('an unknown target gives no result', () => {
@@ -335,9 +335,70 @@ describe('fixed: aggregations over other results', () => {
     expect(results(['€300', '€100', 'average'])[2]).toBe('200 EUR')
   })
 
-  it('"sum * 2" converts mixed currencies before the operation', () => {
+  it('"sum * 2" converts mixed currencies and keeps the currency', () => {
     const rates = { USD: 1, EUR: 0.5 }
     // 10 EUR + $10 (= 5 EUR) = 15 EUR, × 2
-    expect(results(['$10', '€10', 'sum * 2'], { rates })[2]).toBe('30')
+    expect(results(['$10', '€10', 'sum * 2'], { rates })[2]).toBe('30 EUR')
+  })
+})
+
+describe('parser: words are only operators between operands', () => {
+  it('names containing e or operator words are left alone', () => {
+    expect(results(['e_rate = 2', 'e_rate * 3'])[1]).toBe('6')
+    expect(results(['brand = 4', 'brand with 1'])[1]).toBe('5')
+    expect(results(['tenx = 3', 'tenx times 2'])[1]).toBe('6')
+  })
+
+  it('variables are case-insensitive', () => {
+    expect(results(['Total = 10', 'total + 1'])[1]).toBe('11')
+  })
+
+  it('a variable may share a unit name', () => {
+    expect(results(['years = 3', '2 ^ years'])[1]).toBe('8')
+    expect(results(['m = 4', 'm * 2'])[1]).toBe('8')
+  })
+
+  it('a number before a unit name is always a quantity', () => {
+    expect(results(['years = 3', '2 years in days'])[1]).toBe('730 days')
+  })
+})
+
+describe('typed values through the whole note', () => {
+  it('prev keeps its unit', () => {
+    expect(results(['5 km', 'prev * 2'])[1]).toBe('10 km')
+  })
+
+  it('unit variables combine dimensionally', () => {
+    expect(results(['d = 120 km', 't = 1.5 h', 'd / t'])[2]).toBe('80 km/h')
+    expect(results(['w = 4 m', 'l = 2.5 m', 'w * l'])[2]).toBe('10 sq m')
+  })
+
+  it('a sum can be converted to another currency and keeps it through operations', () => {
+    const rates = { USD: 1, EUR: 0.5 }
+    expect(results(['$10', '$30', 'sum in EUR'], { rates })[2]).toBe('20 EUR')
+    expect(results(['€10', '€30', 'sum / 4'], { rates })[2]).toBe('10 EUR')
+  })
+
+  it('percentages are not amounts to add up', () => {
+    expect(results(['rate = 5%', '100', 'sum'])[2]).toBe('100')
+  })
+})
+
+describe('dates', () => {
+  const now = new Date(2026, 0, 31, 12, 0, 0)
+
+  it('adding months follows the calendar', () => {
+    expect(result('today + 1 month', { now })).toBe('2/28/2026, 12:00:00 AM')
+    expect(result('today + 1 year', { now })).toBe('1/31/2027, 12:00:00 AM')
+    expect(result('next month', { now })).toBe('2/28/2026, 12:00:00 AM')
+  })
+
+  it('date minus date is a duration', () => {
+    expect(result('tomorrow - today', { now })).toBe('1 day')
+    expect(result('next week - today', { now })).toBe('1 week')
+  })
+
+  it('a plain number cannot be added to a date', () => {
+    expect(result('today + 5', { now })).not.toMatch(/\//)
   })
 })
