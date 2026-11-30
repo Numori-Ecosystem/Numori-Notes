@@ -1,0 +1,343 @@
+/**
+ * Tests for the pure engine API and regression tests for bugs fixed when the
+ * engine became a pure function with a safe expression parser.
+ */
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { evaluateLines } from '../engine'
+
+import { FALLBACK_RATES } from '../constants'
+
+const SUMMER = new Date('2026-07-15T12:00:00Z')
+const WINTER = new Date('2026-01-15T12:00:00Z')
+
+const results = (lines, options = {}) =>
+  evaluateLines(lines, { now: SUMMER, ...options }).map((l) => l.result)
+const result = (line, options = {}) => results([line], options)[0]
+
+describe('pure engine API', () => {
+  it('returns the same output for the same input', () => {
+    const lines = ['x = 5 km', 'x in miles', '$10 in EUR', 'today + 3 days', 'sum']
+    expect(evaluateLines(lines, { now: SUMMER })).toEqual(evaluateLines(lines, { now: SUMMER }))
+  })
+
+  it('uses the rates passed in', () => {
+    expect(result('10 USD in EUR', { rates: { USD: 1, EUR: 2 } })).toBe('20 EUR')
+    expect(result('10 USD in EUR', { rates: { USD: 1, EUR: 0.5 } })).toBe('5 EUR')
+  })
+
+  it('uses the "now" passed in', () => {
+    const now = new Date(2026, 2, 11, 9, 30, 0) // local time
+    expect(result('now', { now })).toBe('3/11/2026, 9:30:00 AM')
+    expect(result('today', { now })).toBe('3/11/2026, 12:00:00 AM')
+  })
+
+  it('does not leak variables between evaluations', () => {
+    expect(results(['a = 5', 'a * 2'])[1]).toBe('10')
+    // Without the definition "a" is plain text; only the fallback's trailing number shows
+    expect(result('a * 2')).not.toBe('10')
+  })
+})
+
+describe('security: note text is never executed as code', () => {
+  afterEach(() => {
+    delete globalThis.__pwned
+  })
+
+  const payloads = [
+    "[].at.constructor('global\\x54his.__pwned\\x3d1')``",
+    "[].at.constructor('globalThis.__pwned=1')()",
+    '(()=>{globalThis.__pwned=1})()',
+    'globalthis.__pwned = 1',
+    'x = [].at.constructor("globalThis.__pwned=1")``',
+    'sqrt([].at.constructor("globalThis.__pwned=1")``)',
+  ]
+  for (const payload of payloads) {
+    it(payload, () => {
+      result(payload)
+      expect(globalThis.__pwned).toBeUndefined()
+    })
+  }
+
+  it('does not expose browser globals such as window.length', () => {
+    expect(result('length')).toBeNull()
+    expect(result('self')).toBeNull()
+  })
+})
+
+describe('fixed: exponent notation', () => {
+  it('"e" in 1e-5 is an exponent, not Euler\'s number', () => {
+    expect(result('1e-5')).toBe('0.00001')
+    expect(result('1e-5 * 2')).toBe('0.00002')
+    expect(result('1.5e+3')).toBe('1500')
+  })
+
+  it("standalone e is still Euler's number", () => {
+    expect(parseFloat(result('e'))).toBeCloseTo(Math.E, 9)
+    expect(parseFloat(result('2 * e'))).toBeCloseTo(2 * Math.E, 9)
+  })
+})
+
+describe('fixed: function arguments', () => {
+  it('nested calls and parentheses inside arguments', () => {
+    expect(result('sqrt(abs(-16))')).toBe('4')
+    expect(result('sqrt((2 + 2) * 4)')).toBe('4')
+    expect(result('round(sqrt(10))')).toBe('3')
+    expect(result('abs(-(3 + 4))')).toBe('7')
+  })
+
+  it('word operators and scales inside arguments', () => {
+    expect(result('sqrt(16 plus 9)')).toBe('5')
+    expect(result('sqrt(4k)')).toBe('63.2455532034')
+  })
+
+  it('a number before a call multiplies it', () => {
+    expect(result('2sqrt(4)')).toBe('4')
+    expect(result('3 sqrt(4)')).toBe('6')
+  })
+
+  it('unknown functions give no result', () => {
+    expect(result('max(1, 2)')).toBeNull()
+  })
+})
+
+describe('fixed: factorial', () => {
+  it('rejects negative and non-integer input', () => {
+    expect(result('fact(-3)')).toBeNull()
+    expect(result('fact(2.5)')).toBeNull()
+  })
+
+  it('tolerates float noise', () => {
+    expect(result('fact(0.1 * 30)')).toBe('6')
+  })
+
+  it('returns no result quickly for huge input instead of looping', () => {
+    const start = performance.now()
+    expect(result('fact(1e12)')).toBeNull()
+    expect(performance.now() - start).toBeLessThan(100)
+  })
+})
+
+describe('fixed: number syntax', () => {
+  it('commas group thousands', () => {
+    expect(result('1,000')).toBe('1000')
+    expect(result('1,000 + 5')).toBe('1005')
+    expect(result('1,234,567.5 * 2')).toBe('2469135')
+    expect(result('$1,000 + $5')).toBe('1005 USD')
+    expect(result('10% of 1,000')).toBe('100')
+    expect(parseFloat(result('1,000 km in miles'))).toBeCloseTo(621.371, 3)
+  })
+
+  it('a comma that is not a thousands separator gives no result', () => {
+    expect(result('1,5')).toBeNull()
+  })
+
+  it('a leading zero is decimal', () => {
+    expect(result('010 + 1')).toBe('11')
+  })
+
+  it('-2^2 is -4', () => {
+    expect(result('-2^2')).toBe('-4')
+    expect(result('(-2)^2')).toBe('4')
+  })
+
+  it('negative numbers in hex/bin/oct', () => {
+    expect(result('-255 in hex')).toBe('-0xFF')
+    expect(result('-5 in bin')).toBe('-0b101')
+    expect(result('-8 in oct')).toBe('-0o10')
+  })
+})
+
+describe('fixed: failed arithmetic lines', () => {
+  it('division by zero gives no result and is left out of sums', () => {
+    const r = results(['10', '10 / 0', 'sum'])
+    expect(r[1]).toBeNull()
+    expect(r[2]).toBe('10')
+  })
+
+  it('plain-text lines still contribute their trailing number', () => {
+    expect(results(['apples 50', '- [ ] 30', 'sum'])[2]).toBe('80')
+  })
+})
+
+describe('fixed: em/rem/ppi are per note', () => {
+  it('redefining em does not affect later evaluations', () => {
+    expect(results(['em = 20', '2 em in px'])[1]).toBe('40 px')
+    expect(result('2 em in px')).toBe('32 px')
+  })
+
+  it('ppi applies within the note only', () => {
+    expect(results(['ppi = 300', '1 inch in px'])[1]).toBe('300 px')
+    expect(result('1 inch in px')).toBe('96 px')
+  })
+})
+
+describe('fixed: variables', () => {
+  it('a variable named sum with value 0 is still a variable', () => {
+    expect(results(['sum = 0', 'sum + 5'])[1]).toBe('5')
+  })
+
+  it('variables may start with an underscore', () => {
+    expect(results(['_x = 5', '_x * 2'])[1]).toBe('10')
+  })
+})
+
+describe('fixed: dates are left out of aggregations', () => {
+  it('sum skips date results', () => {
+    expect(results(['5', 'today', 'tomorrow', '10', 'sum'])[4]).toBe('15')
+  })
+
+  it('average skips date results', () => {
+    expect(results(['4', 'now', '6', 'avg'])[3]).toBe('5')
+  })
+
+  it('marks date results', () => {
+    const [today, duration] = evaluateLines(['today', '3 days'], { now: SUMMER })
+    expect(today.isDateTime).toBe(true)
+    expect(duration.isDateTime).toBeUndefined()
+  })
+})
+
+describe('fixed: date format does not depend on the device locale', () => {
+  it('uses M/D/YYYY, h:mm:ss AM, which useDisplayFormatter parses', () => {
+    const now = new Date(2026, 10, 30, 14, 5, 9)
+    expect(result('now', { now })).toBe('11/30/2026, 2:05:09 PM')
+    expect(result('fromunix(0)')).toMatch(
+      /^\d{1,2}\/\d{1,2}\/19(69|70), \d{1,2}:\d{2}:\d{2} [AP]M$/,
+    )
+  })
+})
+
+describe('fixed: time zone conversion', () => {
+  it('converts to cities using their real offset', () => {
+    expect(result('3:00 pm EST in Bangkok')).toBe('3:00 AM')
+    expect(result('12:00 pm UTC in Tokyo')).toBe('9:00 PM')
+  })
+
+  it('respects daylight saving time in the target city', () => {
+    expect(result('2:30 pm HKT in Berlin', { now: SUMMER })).toBe('8:30 AM')
+    expect(result('2:30 pm HKT in Berlin', { now: WINTER })).toBe('7:30 AM')
+    expect(result('9:00 am PST in London', { now: SUMMER })).toBe('6:00 PM')
+    expect(result('9:00 am PST in London', { now: WINTER })).toBe('5:00 PM')
+  })
+
+  it('converts to zone abbreviations with their fixed offset', () => {
+    expect(result('12:00 pm UTC in EST')).toBe('7:00 AM')
+  })
+
+  it('live clock lines use the zone', () => {
+    expect(result('time in Tokyo')).toBe('7/15/2026, 9:00:00 PM')
+    expect(result('PST time')).toMatch(/^7\/15\/2026, (4|5):00:00 AM$/)
+  })
+})
+
+describe('fixed: all currency symbols from the currency map', () => {
+  it('recognises symbols beyond $ € £ ¥ ₹ ₽', () => {
+    expect(result('₩1000 in USD')).toMatch(/ USD$/)
+    expect(result('R$50 in USD')).toMatch(/ USD$/)
+    expect(result('₿1 in USD')).toMatch(/ USD$/)
+    expect(result('NZ$10 + NZ$5')).toBe('15 NZD')
+  })
+
+  it('R$ is Brazilian real, not US dollars', () => {
+    const rates = { USD: 1, BRL: 5 }
+    expect(result('R$50 in USD', { rates })).toBe('10 USD')
+  })
+})
+
+describe('fixed: crypto rates survive a live rate refresh', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps fallback BTC/ETH when the provider omits them', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ result: 'success', rates: { USD: 1, EUR: 0.5 } }),
+      })),
+    )
+    const { useCalculator } = await import('../index')
+    const calc = useCalculator()
+    await calc.fetchExchangeRates()
+    expect(calc.exchangeRates.value.EUR).toBe(0.5)
+    expect(calc.exchangeRates.value.BTC).toBe(FALLBACK_RATES.BTC)
+    expect(calc.evaluateLines(['1 BTC in USD'])[0].result).toMatch(/ USD$/)
+  })
+})
+
+describe('fixed: numbers separated by spaces', () => {
+  it('two numbers with only a space between them give no result', () => {
+    expect(result('2 3')).toBeNull()
+    expect(results(['10', '2 3', 'sum'])[2]).toBe('10')
+  })
+
+  it('space-separated digit groups still form one number', () => {
+    expect(result('1 000 + 1')).toBe('1001')
+    expect(result('1 000 000 * 2')).toBe('2000000')
+  })
+})
+
+describe('fixed: sums keep units', () => {
+  it("converts to the nearest line's unit", () => {
+    expect(results(['5 km', '500 m', 'sum'])[2]).toBe('5500 m')
+    expect(results(['500 m', '5 km', 'sum'])[2]).toBe('5.5 km')
+  })
+
+  it('adds plain numbers in that unit', () => {
+    expect(results(['3', '5 km', 'sum'])[2]).toBe('8 km')
+  })
+
+  it('converts to a target unit', () => {
+    expect(results(['5 km', '500 m', 'sum in m'])[2]).toBe('5500 m')
+    expect(parseFloat(results(['1 mile', '1 km', 'sum in miles'])[2])).toBeCloseTo(1.6214, 4)
+  })
+
+  it('sub and average keep units too', () => {
+    expect(results(['2 kg', '500 g', 'sub'])[2]).toBe('1500 g')
+    expect(results(['2 kg', '500 g', 'avg'])[2]).toBe('1250 g')
+  })
+
+  it('durations add up', () => {
+    expect(results(['2 hours', '30 minutes', 'sum'])[2]).toBe('150 minutes')
+  })
+
+  it('different kinds of units give no result', () => {
+    expect(results(['5 km', '3 hours', 'sum'])[2]).toBeNull()
+    expect(results(['5 km', '2 kg', 'avg'])[2]).toBeNull()
+  })
+
+  it('units and money together give no result', () => {
+    expect(results(['100 EUR', '5 km', 'sum'])[2]).toBeNull()
+    expect(results(['5 km', '500 m', 'sum in EUR'])[2]).toBeNull()
+  })
+
+  it('temperatures only aggregate in the same unit', () => {
+    expect(results(['68 f in c', '77 f in c', 'avg'])[2]).toBe('22.5 c')
+    expect(results(['68 f in c', '68 f in k', 'avg'])[2]).toBeNull()
+  })
+
+  it('an unknown target gives no result', () => {
+    expect(results(['5 km', 'sum in bananas'])[1]).toBeNull()
+  })
+
+  it('a unit sum can be stored and converted later', () => {
+    expect(results(['5 km', '500 m', 'd = sum', '', 'd in km'])[4]).toBe('5.5 km')
+  })
+})
+
+describe('fixed: aggregations over other results', () => {
+  it('hex results count as their value', () => {
+    expect(results(['255 in hex', '1', 'sum'])[2]).toBe('256')
+  })
+
+  it('average keeps the currency', () => {
+    expect(results(['€300', '€100', 'average'])[2]).toBe('200 EUR')
+  })
+
+  it('"sum * 2" converts mixed currencies before the operation', () => {
+    const rates = { USD: 1, EUR: 0.5 }
+    // 10 EUR + $10 (= 5 EUR) = 15 EUR, × 2
+    expect(results(['$10', '€10', 'sum * 2'], { rates })[2]).toBe('30')
+  })
+})

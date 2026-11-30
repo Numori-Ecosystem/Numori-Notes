@@ -1,7 +1,9 @@
 // Unit conversion logic
-import { unitConversions, variables } from './constants'
+import { unitConversions } from './constants'
 import { SCALED_NUM_RE, applyScale } from './scales'
 import { evaluateMath } from './math'
+
+import { isUnitVariable } from './context'
 
 // Build a set of all known single-word unit keys for spaceless normalization.
 // Multi-word units (e.g., "miles per gallon", "sq ft") are excluded since they
@@ -29,6 +31,12 @@ const CASE_SENSITIVE_UNITS = new Set()
 for (const key of Object.keys(unitConversions.data)) {
   if (/^[A-Z][a-zA-Z]+$/.test(key)) CASE_SENSITIVE_UNITS.add(key)
 }
+
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Remove every occurrence of a unit name from an expression
+const stripUnit = (expr, unit) =>
+  expr.replace(new RegExp(`\\b${escapeRegExp(unit)}\\b`, 'gi'), '').trim()
 
 // Insert a space between a number and a glued unit suffix.
 // "100km" → "100 km", "5kg" → "5 kg", "60mph" → "60 mph"
@@ -94,7 +102,14 @@ export const normalizeUnitSpacing = (input) => {
   return protected_
 }
 
-export const findUnitCategory = (unitName) => {
+// A note can redefine em/rem, so CSS factors come from the evaluation context.
+const withCssOverride = (info, ctx) => {
+  if (info.category !== 'css' || !ctx) return info
+  const factor = ctx.css[info.unit]
+  return factor === undefined ? info : { ...info, factor }
+}
+
+export const findUnitCategory = (unitName, ctx) => {
   const lower = unitName.toLowerCase()
 
   // Check for fuel economy compound units first (before "per" gets misinterpreted)
@@ -146,7 +161,8 @@ export const findUnitCategory = (unitName) => {
   // Check multi-word units first (square inches, cubic meters, etc.)
   for (const [category, units] of Object.entries(unitConversions)) {
     if (category === 'temperature') continue
-    if (units[lower] !== undefined) return { category, unit: lower, factor: units[lower] }
+    if (units[lower] !== undefined)
+      return withCssOverride({ category, unit: lower, factor: units[lower] }, ctx)
   }
 
   // Case-sensitive check for data units (KB, MB, GB, etc.)
@@ -206,7 +222,7 @@ export const convertFuelEconomy = (value, fromUnit, toUnit) => {
 
 // Parse a unit expression that may contain arithmetic (e.g., "1 km + 500 m")
 // Returns value in base unit of the given category, or null
-export const parseUnitExpression = (expr, category) => {
+export const parseUnitExpression = (expr, category, ctx) => {
   // Normalize spacing: "100km" → "100 km"
   const normalized = normalizeUnitSpacing(expr)
 
@@ -219,8 +235,8 @@ export const parseUnitExpression = (expr, category) => {
     const unit1 = compoundMatch[2].trim()
     const val2 = parseFloat(compoundMatch[3])
     const unit2 = compoundMatch[4].trim()
-    const info1 = findUnitCategory(unit1)
-    const info2 = findUnitCategory(unit2)
+    const info1 = findUnitCategory(unit1, ctx)
+    const info2 = findUnitCategory(unit2, ctx)
     if (info1 && info2 && info1.category === category && info2.category === category) {
       return val1 * info1.factor + val2 * info2.factor
     }
@@ -232,7 +248,7 @@ export const parseUnitExpression = (expr, category) => {
   if (simpleMatch) {
     const value = applyScale(simpleMatch[1], simpleMatch[2])
     const unitStr = simpleMatch[3].trim()
-    const unitInfo = findUnitCategory(unitStr)
+    const unitInfo = findUnitCategory(unitStr, ctx)
     if (unitInfo && unitInfo.category === category) {
       return value * unitInfo.factor
     }
@@ -247,7 +263,7 @@ export const parseUnitExpression = (expr, category) => {
     let foundInfo = null
     while ((unitMatch = unitCandidatePattern.exec(normalized)) !== null) {
       const candidate = unitMatch[1].trim()
-      const info = findUnitCategory(candidate)
+      const info = findUnitCategory(candidate, ctx)
       if (info && info.category === category) {
         if (!foundUnit || candidate.length > foundUnit.length) {
           foundUnit = candidate
@@ -256,17 +272,9 @@ export const parseUnitExpression = (expr, category) => {
       }
     }
     if (foundUnit && foundInfo) {
-      const escaped = foundUnit
-        .split('')
-        .map((ch) => {
-          if ('.+*?^[]{}()|\\'.indexOf(ch) >= 0) return '\\' + ch
-          return ch
-        })
-        .join('')
-      const unitRe = new RegExp('\\b' + escaped + '\\b', 'gi')
-      const stripped = normalized.replace(unitRe, '').trim()
+      const stripped = stripUnit(normalized, foundUnit)
       try {
-        const value = evaluateMath(stripped)
+        const value = evaluateMath(stripped, ctx)
         return value * foundInfo.factor
       } catch (_e) {
         /* fall through */
@@ -289,7 +297,7 @@ export const parseUnitExpression = (expr, category) => {
       if (m) {
         const val = applyScale(m[1], m[2])
         const unitStr = m[3].trim()
-        const unitInfo = findUnitCategory(unitStr)
+        const unitInfo = findUnitCategory(unitStr, ctx)
         if (unitInfo && unitInfo.category === category) {
           const baseVal = val * unitInfo.factor
           if (total === null) total = baseVal
@@ -299,7 +307,7 @@ export const parseUnitExpression = (expr, category) => {
         }
       } else {
         try {
-          const val = evaluateMath(part.trim())
+          const val = evaluateMath(part.trim(), ctx)
           if (total === null) total = val
           else total = op === '+' ? total + val : total - val
         } catch (_e) {
@@ -310,16 +318,16 @@ export const parseUnitExpression = (expr, category) => {
     return total
   }
 
-  // Try evaluating as pure math  // Try evaluating as pure math
+  // Try evaluating as pure math
   try {
-    return evaluateMath(expr)
+    return evaluateMath(expr, ctx)
   } catch (_e) {
     return null
   }
 }
 
 // Parse compound units like "1 meter 20 cm"
-export const parseCompoundUnits = (input) => {
+export const parseCompoundUnits = (input, ctx) => {
   const pattern = /(\d+(?:\.\d+)?)\s+([\w]+(?:\s+[\w]+)?)\s+(\d+(?:\.\d+)?)\s+([\w]+(?:\s+[\w]+)?)/i
   const match = input.match(pattern)
   if (!match) return null
@@ -329,8 +337,8 @@ export const parseCompoundUnits = (input) => {
   const val2 = parseFloat(match[3])
   const unit2 = match[4].trim()
 
-  const info1 = findUnitCategory(unit1)
-  const info2 = findUnitCategory(unit2)
+  const info1 = findUnitCategory(unit1, ctx)
+  const info2 = findUnitCategory(unit2, ctx)
 
   if (info1 && info2 && info1.category === info2.category) {
     const baseTotal = val1 * info1.factor + val2 * info2.factor
@@ -362,8 +370,8 @@ export const isCSSBridgeConversion = (sourceExpr, targetUnit) => {
   )
 }
 
-export const handleCSSBridge = (sourceExpr, targetUnit) => {
-  const ppi = variables.value._ppi || 96 // default 96 ppi
+export const handleCSSBridge = (sourceExpr, targetUnit, ctx) => {
+  const ppi = ctx.ppi
   const targetLower = targetUnit.toLowerCase()
 
   const normalizedSource = normalizeUnitSpacing(sourceExpr)
@@ -374,29 +382,36 @@ export const handleCSSBridge = (sourceExpr, targetUnit) => {
   const value = applyScale(srcMatch[1], srcMatch[2])
   const srcUnit = srcMatch[3].trim().toLowerCase()
 
-  const lengthUnits = unitConversions.length
-  const cssUnits = unitConversions.css
+  const lengthFactor = unitConversions.length[srcUnit]
+  const cssUnits = ctx.css
 
   if (
-    lengthUnits[srcUnit] !== undefined &&
+    lengthFactor !== undefined &&
     (targetLower === 'px' || targetLower === 'pixel' || targetLower === 'pixels')
   ) {
-    const inches = (value * lengthUnits[srcUnit]) / 0.0254
+    const inches = (value * lengthFactor) / 0.0254
     const px = inches * ppi
     return { value: px, unit: targetUnit, hasUnit: true, isConverted: true }
   }
 
-  if (cssUnits[srcUnit] !== undefined && cssUnits[targetLower] !== undefined) {
-    const px = value * cssUnits[srcUnit]
-    const result = px / cssUnits[targetLower]
+  const srcCss = cssUnits[srcUnit]
+  const targetCss = cssUnits[targetLower]
+  if (srcCss !== undefined && targetCss !== undefined) {
+    const px = value * srcCss
+    const result = px / targetCss
     return { value: result, unit: targetUnit, hasUnit: true, isConverted: true }
   }
 
   return null
 }
 
-export const handleUnitExpression = (input) => {
-  const noResult = { value: 0, unit: null, hasUnit: false, isConverted: false }
+export const handleUnitExpression = (input, ctx) => {
+  const noResult = {
+    value: 0,
+    unit: null,
+    hasUnit: false,
+    isConverted: false,
+  }
 
   // Normalize spacing: "100km" → "100 km", "60mph" → "60 mph"
   let normalized = normalizeUnitSpacing(input)
@@ -415,13 +430,13 @@ export const handleUnitExpression = (input) => {
     const sourceExpr = convMatch[1].trim()
     const targetUnitStr = convMatch[2].trim()
 
-    const targetInfo = findUnitCategory(targetUnitStr)
+    const targetInfo = findUnitCategory(targetUnitStr, ctx)
 
     // Check if source is a variable with unit metadata (e.g., "mileage in kpl")
     const varName = sourceExpr.toLowerCase()
-    for (const [vName, vVal] of Object.entries(variables.value)) {
-      if (vName.toLowerCase() === varName && typeof vVal === 'object' && vVal.unit) {
-        const srcUnitInfo = findUnitCategory(vVal.unit)
+    for (const [vName, vVal] of Object.entries(ctx.variables)) {
+      if (vName.toLowerCase() === varName && isUnitVariable(vVal)) {
+        const srcUnitInfo = findUnitCategory(vVal.unit, ctx)
         if (srcUnitInfo) {
           // Fuel economy variable conversion
           if (
@@ -519,12 +534,12 @@ export const handleUnitExpression = (input) => {
         targetInfo.category === 'css' ||
         isCSSBridgeConversion(sourceExpr, targetUnitStr)
       ) {
-        const bridgeResult = handleCSSBridge(sourceExpr, targetUnitStr)
+        const bridgeResult = handleCSSBridge(sourceExpr, targetUnitStr, ctx)
         if (bridgeResult) return bridgeResult
       }
 
       if (targetInfo.category !== 'fueleconomy') {
-        const sourceValue = parseUnitExpression(sourceExpr, targetInfo.category)
+        const sourceValue = parseUnitExpression(sourceExpr, targetInfo.category, ctx)
         if (sourceValue !== null) {
           const result = sourceValue / targetInfo.factor
           return {
@@ -538,12 +553,12 @@ export const handleUnitExpression = (input) => {
       }
     }
 
-    const bridgeResult = handleCSSBridge(sourceExpr, targetUnitStr)
+    const bridgeResult = handleCSSBridge(sourceExpr, targetUnitStr, ctx)
     if (bridgeResult) return bridgeResult
   }
 
   // Compound unit expression: "1 meter 20 cm"
-  const compoundResult = parseCompoundUnits(normalized)
+  const compoundResult = parseCompoundUnits(normalized, ctx)
   if (compoundResult) return compoundResult
 
   // Simple "N unit" (no conversion), with optional scale
@@ -552,7 +567,7 @@ export const handleUnitExpression = (input) => {
   if (simpleMatch) {
     const value = applyScale(simpleMatch[1], simpleMatch[2])
     const unitStr = simpleMatch[3].trim()
-    const unitInfo = findUnitCategory(unitStr)
+    const unitInfo = findUnitCategory(unitStr, ctx)
     if (unitInfo) {
       return {
         value,
@@ -582,7 +597,7 @@ export const handleUnitExpression = (input) => {
         )
       )
         continue
-      const info = findUnitCategory(candidate)
+      const info = findUnitCategory(candidate, ctx)
       if (info) {
         if (!bestUnit || candidate.length > bestUnit.length) {
           bestUnit = candidate
@@ -591,17 +606,9 @@ export const handleUnitExpression = (input) => {
       }
     }
     if (bestUnit && bestInfo) {
-      const escaped = bestUnit
-        .split('')
-        .map((ch) => {
-          if ('.+*?^[]{}()|\\'.indexOf(ch) >= 0) return '\\' + ch
-          return ch
-        })
-        .join('')
-      const unitRe = new RegExp('\\b' + escaped + '\\b', 'gi')
-      const stripped = normalized.replace(unitRe, '').trim()
+      const stripped = stripUnit(normalized, bestUnit)
       try {
-        const value = evaluateMath(stripped)
+        const value = evaluateMath(stripped, ctx)
         return {
           value,
           unit: bestUnit,

@@ -1,5 +1,26 @@
-// Sum and average operations
-import { convertCurrency } from './currency'
+// Sum, sub and average over the block of lines above the current one.
+//
+// A block ends at the first empty line. Date/time results are skipped: a date
+// like "3/11/2026" is not a number to add up.
+//
+// Results keep their meaning: currencies are converted to one currency and
+// units to one unit (the nearest line's, unless a target is given). Plain
+// numbers are added as they are. Mixing units of different kinds (km and
+// hours), or units and money, is an error, so the line gets no result.
+import { unitConversions } from './constants'
+import { convertCurrency, resolveCurrency } from './currency'
+import { findUnitCategory } from './units'
+
+export class AggregationError extends Error {
+  constructor(message) {
+    super(message)
+    this.name = 'AggregationError'
+  }
+}
+
+// Units that don't convert by a plain factor. They can only be aggregated
+// when every line uses the same unit.
+const NON_LINEAR_CATEGORIES = new Set(['temperature', 'fueleconomy'])
 
 // Check if a raw input line is a checkbox and whether it matches the filter
 const matchesCheckboxFilter = (input, filter) => {
@@ -7,129 +28,132 @@ const matchesCheckboxFilter = (input, filter) => {
   const checkMatch = input.match(/^\s*- \[([ x])\]\s/)
   if (!checkMatch) return true // not a checkbox line — include it (filter only applies to checkboxes)
   const isChecked = checkMatch[1] === 'x'
-  if (filter === 'checked') return isChecked
-  if (filter === 'unchecked') return !isChecked
-  return true
+  return filter === 'checked' ? isChecked : !isChecked
 }
 
-export const calculateSum = (currentIndex, allResults, filter = null) => {
-  let sum = 0
+/** Lines above currentIndex in the same block, nearest first. */
+function* blockAbove(currentIndex, allResults, filter) {
   for (let i = currentIndex - 1; i >= 0; i--) {
     const line = allResults[i]
-    if (!line || !line.input.trim()) break
+    if (!line || !line.input.trim()) return
+    if (line.isDateTime || !line.result) continue
     if (!matchesCheckboxFilter(line.input, filter)) continue
-    if (line.result && !isNaN(parseFloat(line.result))) sum += parseFloat(line.result)
+    yield line
   }
-  return sum
 }
 
-export const detectSumCurrency = (currentIndex, allResults, filter = null) => {
-  let firstCurrency = null
-  for (let i = currentIndex - 1; i >= 0; i--) {
-    const line = allResults[i]
-    if (!line || !line.input.trim()) break
-    if (!matchesCheckboxFilter(line.input, filter)) continue
-    if (line.result) {
-      const currMatch = line.result.match(/^-?[\d.,]+\s+([A-Z]{3})$/)
-      if (currMatch) {
-        if (!firstCurrency) firstCurrency = currMatch[1]
-      }
-    }
+// Unit info for a unit name, including temperature (which findUnitCategory skips)
+const lookupUnit = (name, ctx) => {
+  if (unitConversions.temperature[name.toLowerCase()]) {
+    return { category: 'temperature', factor: 1 }
   }
-  return firstCurrency
+  return findUnitCategory(name, ctx)
 }
 
-export const calculateSumWithCurrency = (
-  currentIndex,
-  allResults,
-  targetCurrency,
-  filter = null,
-) => {
-  let sum = 0
-  for (let i = currentIndex - 1; i >= 0; i--) {
-    const line = allResults[i]
-    if (!line || !line.input.trim()) break
-    if (!matchesCheckboxFilter(line.input, filter)) continue
-    if (line.result) {
-      const resultMatch = line.result.match(/^(-?[\d.]+)\s*([A-Z]{3})?$/)
-      if (resultMatch) {
-        const value = parseFloat(resultMatch[1])
-        const currency = resultMatch[2]
-        if (currency && targetCurrency) {
-          try {
-            sum += convertCurrency(value, currency, targetCurrency)
-          } catch (_e) {
-            sum += value
-          }
-        } else {
-          sum += value
-        }
-      }
-    }
+/**
+ * What a line's result measures: { amount }, { amount, currency } or
+ * { amount, unit, category, factor }. Null if the result isn't a number.
+ */
+const classify = (display, ctx) => {
+  // "0xFF", "-0b101", "0o17" from "in hex/bin/oct"
+  const based = display.match(/^(-?)0([xbo])([0-9a-f]+)$/i)
+  if (based) {
+    const radix = { x: 16, b: 2, o: 8 }[based[2].toLowerCase()]
+    const value = parseInt(based[3], radix)
+    return { amount: based[1] ? -value : value }
   }
-  return sum
+
+  const m = display.match(/^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)(?:\s+(.+))?$/i)
+  if (!m) {
+    const amount = parseFloat(display)
+    return isNaN(amount) ? null : { amount }
+  }
+  const amount = parseFloat(m[1])
+  const suffix = m[2]
+  if (!suffix) return { amount }
+
+  if (/^[A-Z]{3}$/.test(suffix) && ctx.rates[suffix]) return { amount, currency: suffix }
+
+  const info = lookupUnit(suffix, ctx)
+  if (info) return { amount, unit: suffix, category: info.category, factor: info.factor }
+
+  // Unknown suffix: counted as a plain number
+  return { amount }
 }
 
-export const calculateSub = (currentIndex, allResults, filter = null) => {
-  const values = []
-  for (let i = currentIndex - 1; i >= 0; i--) {
-    const line = allResults[i]
-    if (!line || !line.input.trim()) break
-    if (!matchesCheckboxFilter(line.input, filter)) continue
-    if (line.result && !isNaN(parseFloat(line.result))) values.push(parseFloat(line.result))
-  }
+const combine = (op, values) => {
+  const total = values.reduce((a, b) => a + b, 0)
+  if (op === 'sum') return total
+  if (op === 'avg') return values.length > 0 ? total / values.length : 0
+  // sub: the first line's value minus all the others (values arrive nearest-first)
   if (values.length === 0) return 0
-  values.reverse()
-  let result = values[0]
-  for (let i = 1; i < values.length; i++) result -= values[i]
-  return result
+  const [first, ...rest] = [...values].reverse()
+  return rest.reduce((acc, v) => acc - v, first)
 }
 
-export const calculateSubWithCurrency = (
-  currentIndex,
-  allResults,
-  targetCurrency,
-  filter = null,
-) => {
-  const values = []
-  for (let i = currentIndex - 1; i >= 0; i--) {
-    const line = allResults[i]
-    if (!line || !line.input.trim()) break
-    if (!matchesCheckboxFilter(line.input, filter)) continue
-    if (line.result) {
-      const resultMatch = line.result.match(/^(-?[\d.]+)\s*([A-Z]{3})?$/)
-      if (resultMatch) {
-        const value = parseFloat(resultMatch[1])
-        const currency = resultMatch[2]
-        if (currency && targetCurrency) {
-          try {
-            values.push(convertCurrency(value, currency, targetCurrency))
-          } catch (_e) {
-            values.push(value)
-          }
-        } else {
-          values.push(value)
-        }
+/**
+ * Aggregate the block above currentIndex.
+ *
+ * @param {'sum' | 'sub' | 'avg'} op
+ * @param {number} currentIndex
+ * @param {object[]} allResults line results evaluated so far
+ * @param {object} ctx evaluation context (see context.js)
+ * @param {object} [options]
+ * @param {'checked' | 'unchecked' | null} [options.filter] only checked/unchecked checkbox lines
+ * @param {string | null} [options.target] currency or unit to express the result in
+ * @returns {{ value: number, currency?: string, unit?: string, category?: string }}
+ */
+export const aggregate = (op, currentIndex, allResults, ctx, options = {}) => {
+  const { filter = null, target = null } = options
+  const entries = []
+  for (const line of blockAbove(currentIndex, allResults, filter)) {
+    const entry = classify(line.result, ctx)
+    if (entry) entries.push(entry)
+  }
+
+  let targetCurrency = null
+  let targetUnit = null
+  if (target) {
+    const code = resolveCurrency(target)
+    if (ctx.rates[code]) targetCurrency = code
+    else {
+      const info = lookupUnit(target, ctx)
+      if (!info) throw new AggregationError(`Unknown unit or currency "${target}"`)
+      targetUnit = { unit: target, ...info }
+    }
+  }
+
+  const unitEntries = entries.filter((e) => e.unit)
+  const hasCurrency = targetCurrency || entries.some((e) => e.currency)
+
+  if (unitEntries.length > 0 || targetUnit) {
+    if (hasCurrency) throw new AggregationError('Cannot combine units and currencies')
+    const into = targetUnit ?? unitEntries[0]
+    if (unitEntries.some((e) => e.category !== into.category)) {
+      throw new AggregationError('Cannot combine different kinds of units')
+    }
+    if (NON_LINEAR_CATEGORIES.has(into.category)) {
+      const sameUnit = (e) => e.unit.toLowerCase() === into.unit.toLowerCase()
+      if (!unitEntries.every(sameUnit)) {
+        throw new AggregationError(`Cannot combine different ${into.category} units`)
       }
     }
+    const values = entries.map((e) => (e.unit ? (e.amount * e.factor) / into.factor : e.amount))
+    return { value: combine(op, values), unit: into.unit, category: into.category }
   }
-  if (values.length === 0) return 0
-  values.reverse()
-  let result = values[0]
-  for (let i = 1; i < values.length; i++) result -= values[i]
-  return result
-}
 
-export const calculateAverage = (currentIndex, allResults) => {
-  let sum = 0,
-    count = 0
-  for (let i = currentIndex - 1; i >= 0; i--) {
-    const line = allResults[i]
-    if (!line || !line.input.trim()) break
-    if (line.result && !isNaN(parseFloat(line.result))) {
-      sum += parseFloat(line.result)
-      count++
-    }
+  if (hasCurrency) {
+    const currency = targetCurrency ?? entries.find((e) => e.currency).currency
+    const values = entries.map((e) =>
+      e.currency ? convertCurrency(e.amount, e.currency, currency, ctx.rates) : e.amount,
+    )
+    return { value: combine(op, values), currency }
   }
-  return count > 0 ? sum / count : 0
+
+  return {
+    value: combine(
+      op,
+      entries.map((e) => e.amount),
+    ),
+  }
 }

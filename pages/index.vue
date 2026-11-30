@@ -380,6 +380,7 @@ import { useAuthHandlers } from '~/composables/useAuthHandlers'
 import { useShareManagement } from '~/composables/useShareManagement'
 import { useGroupManagement } from '~/composables/useGroupManagement'
 import { useNoteActions } from '~/composables/useNoteActions'
+import { formatDisplay } from '~/composables/useDisplayFormatter'
 
 const {
   notes, notesLoaded, currentNoteId, currentNote, allTags, deletedIds,
@@ -396,6 +397,14 @@ const {
 const fileActions = useFileActions()
 const { evaluateLines } = useCalculator()
 const localePrefs = useLocalePreferences()
+// Exports and print show results as the editor does: same code-block setting,
+// formatted with the user's number/date preferences.
+const evaluateLinesForExport = (lines) => {
+  const prefs = localePrefs.preferences
+  return evaluateLines(lines, { showResultsInCodeBlocks: prefs.showResultsInCodeBlocks ?? false }).map(
+    (line) => (line.result ? { ...line, result: formatDisplay(line.result, null, prefs) } : line),
+  )
+}
 const welcomeWizard = useWelcomeWizard()
 
 // Bind the editor to a note's collaborative CRDT document when it has been
@@ -502,7 +511,7 @@ const selectedNoteIds = ref([])
 const noteActions = useNoteActions({
   notes, groups, currentNote, currentNoteId, selectedNoteIds, createNote,
   updateNoteMeta, updateNoteContent, softDeleteNote, archiveNote, restoreNote,
-  evaluateLines, fileActions, toast,
+  evaluateLines: evaluateLinesForExport, fileActions, toast,
 })
 
 // Unified file-tree move/reorder. Reparents the dragged item (unless keepParent,

@@ -1,5 +1,4 @@
 // Constants and data maps for the calculator engine
-// ref is provided globally by Nuxt auto-imports (or mocked in tests)
 import timezoneData from './data/timezones.json'
 import currencyMapData from './data/currencies.json'
 
@@ -12,16 +11,12 @@ export const constants = {
   c: 299792458,
 }
 
-// Shared reactive state
-export const variables = ref({})
-export const previousResult = ref(null)
-export const previousResultCurrency = ref(null)
-
 // Currency symbols and codes mapping (loaded from data/currencies.json)
 export const currencyMap = currencyMapData
 
-// Exchange rates (base: USD) — fallback values, updated live from API
-export const exchangeRates = ref({
+// Exchange rates (base: USD). Used until live rates load, and kept for codes the
+// live provider doesn't return (e.g. BTC, ETH).
+export const FALLBACK_RATES = Object.freeze({
   USD: 1,
   EUR: 0.87,
   GBP: 0.75,
@@ -70,7 +65,6 @@ export const exchangeRates = ref({
   BTC: 0.000015,
   ETH: 0.00051,
 })
-export const ratesFetched = ref(false)
 
 // Unit conversion factors (to base unit)
 export const unitConversions = {
@@ -317,6 +311,9 @@ export const unitConversions = {
   },
 }
 
+// CSS unit sizes in px. A note can redefine em/rem; see context.js.
+export const DEFAULT_CSS = unitConversions.css
+
 // Scales for big numbers
 export const scales = {
   k: 1e3,
@@ -339,3 +336,11 @@ export const cityTimezones = timezoneData.cityTimezones
 
 // Timezone abbreviation to IANA mapping — loaded from data/timezones.json
 export const tzAbbrToIANA = timezoneData.tzAbbrToIANA
+
+// Every currency symbol in data/currencies.json ("$", "€", "₩", "R$", "NZ$", …),
+// as a regex alternation. Longest first so "NZ$" wins over "$".
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export const CURRENCY_SYMBOLS = Object.keys(currencyMap)
+  .filter((key) => /[^\p{L}\p{N}]/u.test(key))
+  .sort((a, b) => b.length - a.length)
+export const CURRENCY_SYMBOL_RE = `(?:${CURRENCY_SYMBOLS.map(escapeRegExp).join('|')})`

@@ -64,7 +64,8 @@ describe('fromunix()', () => {
   it('fromunix(0) returns epoch', () => {
     const result = calc('fromunix(0)')
     expect(result).toBeTruthy()
-    expect(result).toMatch(/1970/)
+    // Local time: 12/31/1969 west of UTC, 1/1/1970 elsewhere
+    expect(result).toMatch(String(new Date(0).getFullYear()))
   })
 })
 

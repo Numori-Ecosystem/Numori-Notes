@@ -1,6 +1,7 @@
 // Math evaluation, functions, percentages, and formatting
-import { constants, variables, previousResult, scales } from './constants'
+import { constants, scales } from './constants'
 import { handleUnitExpression } from './units'
+import { evaluateArithmetic } from './expression'
 
 // ---- Format result ----
 export const formatResult = (value) => {
@@ -85,121 +86,150 @@ export const handlePercentages = (expr) => {
   return expression
 }
 
-// ---- Simple math evaluator (used by functions) ----
-export const evaluateMathSimple = (expr) => {
-  let processed = handleFunctions(expr)
-  processed = processed.replace(/\bpi\b/gi, `(${constants.pi})`)
-  processed = processed.replace(/(?<![a-z])e(?![a-z0-9])/gi, `(${constants.e})`)
-  for (const [varName, value] of Object.entries(variables.value)) {
-    if (varName.startsWith('_')) continue
-    const regex = new RegExp(`\\b${varName}\\b`, 'gi')
-    if (typeof value === 'object' && value.value !== undefined) {
-      processed = processed.replace(regex, `(${value.value})`)
-    } else if (typeof value !== 'string' || !value.endsWith?.('%')) {
-      processed = processed.replace(regex, `(${value})`)
-    }
-  }
-  processed = processed.replace(/(\d)\s*\(/g, '$1*(')
-  processed = processed.replace(/\)\s*\(/g, ')*(')
-  processed = processed.replace(/\^/g, '**')
-  const cleanExpr = processed.replace(/\s/g, '')
-  try {
-    const result = new Function(`return ${cleanExpr}`)()
-    if (typeof result !== 'number' || !isFinite(result)) throw new Error('Invalid result')
-    return result
-  } catch {
-    throw new Error('Invalid expression')
-  }
+// ---- Functions ----
+
+// The largest n whose factorial is a finite double.
+const MAX_FACTORIAL = 170
+
+const factorial = (x) => {
+  // Tolerate float noise such as 0.1 * 30 = 3.0000000000000004
+  const n = Math.round(x)
+  if (n < 0 || Math.abs(x - n) > 1e-9) throw new Error('Factorial needs a non-negative integer')
+  // Larger inputs overflow to Infinity; bail out before looping up to n.
+  if (n > MAX_FACTORIAL) return Infinity
+  let r = 1
+  for (let i = 2; i <= n; i++) r *= i
+  return r
 }
 
-// ---- Functions ----
-export const handleFunctions = (expr) => {
-  let expression = expr
+const ONE_ARG_FUNCTIONS = {
+  sqrt: Math.sqrt,
+  cbrt: Math.cbrt,
+  abs: Math.abs,
+  log: Math.log10,
+  ln: Math.log,
+  fact: factorial,
+  round: Math.round,
+  ceil: Math.ceil,
+  floor: Math.floor,
+  arcsin: Math.asin,
+  arccos: Math.acos,
+  arctan: Math.atan,
+  sinh: Math.sinh,
+  cosh: Math.cosh,
+  tanh: Math.tanh,
+}
 
-  // First handle round() wrapping unit conversions: round(1 month in days)
-  expression = expression.replace(
-    /\b(round|ceil|floor)\s*\(([^)]*\b(?:in|to|as)\b[^)]*)\)/gi,
-    (_, fn, inner) => {
-      try {
-        const unitResult = handleUnitExpression(inner.trim())
-        if (unitResult.isConverted || unitResult.hasUnit) {
-          const mathFn =
-            fn.toLowerCase() === 'round'
-              ? Math.round
-              : fn.toLowerCase() === 'ceil'
-                ? Math.ceil
-                : Math.floor
-          return mathFn(unitResult.value).toString()
-        }
-      } catch (_e) {
-        /* fall through */
+const TRIG_FUNCTIONS = {
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+}
+
+const FUNCTION_NAMES = [...Object.keys(ONE_ARG_FUNCTIONS), ...Object.keys(TRIG_FUNCTIONS)]
+
+// "sqrt(", "root 3 (", "log 2 (". Groups: 1 root|log, 2 its base, 3 other name.
+// May follow a digit, so "2sqrt(4)" is 2 × sqrt(4).
+const CALL_RE = new RegExp(
+  String.raw`(?<![a-z_])(?:(root|log)\s+(\d+(?:\.\d+)?)|(${FUNCTION_NAMES.join('|')}))\s*\(`,
+  'gi',
+)
+
+/** Index of the ")" matching the "(" at openIdx, or -1. */
+const findClosingParen = (s, openIdx) => {
+  let depth = 0
+  for (let i = openIdx; i < s.length; i++) {
+    if (s[i] === '(') depth++
+    else if (s[i] === ')' && --depth === 0) return i
+  }
+  return -1
+}
+
+const evaluateCall = (name, base, arg, ctx) => {
+  const fn = name.toLowerCase()
+
+  // round(1 month in days): the argument is a unit conversion
+  if ((fn === 'round' || fn === 'ceil' || fn === 'floor') && /\b(?:in|to|as)\b/i.test(arg)) {
+    try {
+      const unitResult = handleUnitExpression(arg.trim(), ctx)
+      if (unitResult.isConverted || unitResult.hasUnit) {
+        return ONE_ARG_FUNCTIONS[fn](unitResult.value)
       }
-      return `${fn}(${inner})`
-    },
-  )
-
-  // N-th root: root N (X)
-  expression = expression.replace(/\broot\s+(\d+(?:\.\d+)?)\s*\(([^)]+)\)/gi, (_, n, arg) => {
-    return Math.pow(evaluateMathSimple(arg), 1 / parseFloat(n)).toString()
-  })
-
-  // Log with base: log N (X)
-  expression = expression.replace(/\blog\s+(\d+(?:\.\d+)?)\s*\(([^)]+)\)/gi, (_, base, arg) => {
-    return (Math.log(evaluateMathSimple(arg)) / Math.log(parseFloat(base))).toString()
-  })
-
-  const funcMap = [
-    [/\bsqrt\s*\(([^)]+)\)/gi, (_, a) => Math.sqrt(evaluateMathSimple(a)).toString()],
-    [/\bcbrt\s*\(([^)]+)\)/gi, (_, a) => Math.cbrt(evaluateMathSimple(a)).toString()],
-    [/\babs\s*\(([^)]+)\)/gi, (_, a) => Math.abs(evaluateMathSimple(a)).toString()],
-    [/\blog\s*\(([^)]+)\)/gi, (_, a) => Math.log10(evaluateMathSimple(a)).toString()],
-    [/\bln\s*\(([^)]+)\)/gi, (_, a) => Math.log(evaluateMathSimple(a)).toString()],
-    [
-      /\bfact\s*\(([^)]+)\)/gi,
-      (_, a) => {
-        let n = Math.floor(evaluateMathSimple(a)),
-          r = 1
-        for (let i = 2; i <= n; i++) r *= i
-        return r.toString()
-      },
-    ],
-    [/\bround\s*\(([^)]+)\)/gi, (_, a) => Math.round(evaluateMathSimple(a)).toString()],
-    [/\bceil\s*\(([^)]+)\)/gi, (_, a) => Math.ceil(evaluateMathSimple(a)).toString()],
-    [/\bfloor\s*\(([^)]+)\)/gi, (_, a) => Math.floor(evaluateMathSimple(a)).toString()],
-    [/\barcsin\s*\(([^)]+)\)/gi, (_, a) => Math.asin(evaluateMathSimple(a)).toString()],
-    [/\barccos\s*\(([^)]+)\)/gi, (_, a) => Math.acos(evaluateMathSimple(a)).toString()],
-    [/\barctan\s*\(([^)]+)\)/gi, (_, a) => Math.atan(evaluateMathSimple(a)).toString()],
-    [/\bsinh\s*\(([^)]+)\)/gi, (_, a) => Math.sinh(evaluateMathSimple(a)).toString()],
-    [/\bcosh\s*\(([^)]+)\)/gi, (_, a) => Math.cosh(evaluateMathSimple(a)).toString()],
-    [/\btanh\s*\(([^)]+)\)/gi, (_, a) => Math.tanh(evaluateMathSimple(a)).toString()],
-  ]
-
-  const trigFuncs = [
-    [/\bsin\s*\(([^)]+)\)/gi, Math.sin],
-    [/\bcos\s*\(([^)]+)\)/gi, Math.cos],
-    [/\btan\s*\(([^)]+)\)/gi, Math.tan],
-  ]
-
-  for (const [regex, fn] of funcMap) {
-    expression = expression.replace(regex, fn)
+    } catch (_e) {
+      /* fall through to plain evaluation */
+    }
   }
 
-  for (const [regex, fn] of trigFuncs) {
-    expression = expression.replace(regex, (_, arg) => {
-      const hasDeg = arg.includes('°')
-      const cleanArg = arg.replace('°', '')
-      const value = evaluateMathSimple(cleanArg)
-      const radians = hasDeg ? (value * Math.PI) / 180 : value
-      return fn(radians).toString()
-    })
+  if (base !== undefined) {
+    const value = evaluateMath(arg, ctx)
+    const n = parseFloat(base)
+    return fn === 'root' ? Math.pow(value, 1 / n) : Math.log(value) / Math.log(n)
   }
 
-  return expression
+  const trig = TRIG_FUNCTIONS[fn]
+  if (trig) {
+    const hasDeg = arg.includes('°')
+    const value = evaluateMath(arg.replace(/°/g, ''), ctx)
+    return trig(hasDeg ? (value * Math.PI) / 180 : value)
+  }
+
+  return ONE_ARG_FUNCTIONS[fn](evaluateMath(arg, ctx))
+}
+
+/**
+ * Replace every function call in the expression with its value.
+ * Calls are resolved innermost first, so arguments may contain parentheses,
+ * other calls, units, percentages and word operators: "sqrt(abs(-16))",
+ * "sqrt((2 + 2) * 4)", "round(1 month in days)".
+ */
+export const handleFunctions = (expr, ctx) => {
+  let expression = expr
+  for (;;) {
+    // The rightmost call can't contain another call, so it's safe to resolve.
+    let last = null
+    CALL_RE.lastIndex = 0
+    for (let m = CALL_RE.exec(expression); m; m = CALL_RE.exec(expression)) last = m
+    if (!last) return expression
+
+    const openIdx = last.index + last[0].length - 1
+    const closeIdx = findClosingParen(expression, openIdx)
+    if (closeIdx === -1) throw new Error('Missing ")"')
+
+    const name = last[1] ?? last[3]
+    const value = evaluateCall(name, last[2], expression.slice(openIdx + 1, closeIdx), ctx)
+    if (!isFinite(value)) throw new Error('Invalid result')
+    // Parenthesised so "2sqrt(4)" becomes 2 × 2 and "-sin(x)^2" keeps its sign.
+    expression = `${expression.slice(0, last.index)}(${value})${expression.slice(closeIdx + 1)}`
+  }
 }
 
 // ---- Main math evaluator ----
-export const evaluateMath = (expr) => {
-  let expression = expr.toLowerCase()
+
+// "e" in "1e-5" / "2.5e+3" is an exponent marker, not Euler's number.
+const isExponentMarker = (s, idx) =>
+  /[\d.]/.test(s[idx - 1] ?? '') && /^[+-]?\d/.test(s.slice(idx + 1))
+
+const replaceVariables = (expression, ctx) => {
+  let result = expression
+  for (const [varName, value] of Object.entries(ctx.variables)) {
+    const regex = new RegExp(`\\b${varName}\\b`, 'gi')
+    if (typeof value === 'string') {
+      // Percentage variables ("5%") are substituted verbatim
+      if (value.endsWith('%')) result = result.replace(regex, value)
+    } else if (typeof value === 'object') {
+      result = result.replace(regex, `(${value.value})`)
+    } else {
+      result = result.replace(regex, `(${value})`)
+    }
+  }
+  return result
+}
+
+export const evaluateMath = (expr, ctx) => {
+  // M (million) is case-sensitive, so resolve it before lowercasing: "2M" but not "2 m"
+  let expression = handleFunctions(expr, ctx)
+    .replace(/(\d+(?:\.\d+)?)\s*M\b/g, (_, num) => `(${parseFloat(num) * 1e6})`)
+    .toLowerCase()
 
   expression = expression
     .replace(/\bplus\b/g, '+')
@@ -218,59 +248,28 @@ export const evaluateMath = (expr) => {
 
   // Replace constants
   expression = expression.replace(/\bpi\b/g, `(${constants.pi})`)
-  expression = expression.replace(/(?<![a-z])e(?![a-z0-9])/g, `(${constants.e})`)
+  expression = expression.replace(/(?<![a-z])e(?![a-z0-9])/g, (m, offset, s) =>
+    isExponentMarker(s, offset) ? m : `(${constants.e})`,
+  )
   expression = expression.replace(/\btau\b/g, `(${constants.tau})`)
   expression = expression.replace(/\bphi\b/g, `(${constants.phi})`)
 
-  if (expression.includes('prev') && previousResult.value !== null) {
-    expression = expression.replace(/\bprev\b/g, `(${previousResult.value})`)
+  if (expression.includes('prev') && ctx.previousResult !== null) {
+    expression = expression.replace(/\bprev\b/g, `(${ctx.previousResult})`)
   }
 
-  // Replace variables
-  for (const [varName, value] of Object.entries(variables.value)) {
-    if (varName.startsWith('_')) continue
-    const regex = new RegExp(`\\b${varName}\\b`, 'gi')
-    if (typeof value === 'string' && value.endsWith('%')) {
-      expression = expression.replace(regex, value)
-    } else if (typeof value === 'object' && value.value !== undefined) {
-      expression = expression.replace(regex, `(${value.value})`)
-    } else {
-      expression = expression.replace(regex, `(${value})`)
-    }
-  }
+  expression = replaceVariables(expression, ctx)
 
   // Handle scales (word form)
   expression = expression.replace(
     /(\d+(?:\.\d+)?)\s*(thousand|thousands|million|millions|billion|billions|trillion|trillions)\b/g,
-    (_, num, scale) => {
-      const multiplier = scales[scale]
-      return `(${parseFloat(num) * multiplier})`
-    },
+    (_, num, scale) => `(${parseFloat(num) * scales[scale]})`,
   )
 
   // Handle k scale (case-insensitive since expression is lowered)
   expression = expression.replace(/(\d+(?:\.\d+)?)\s*k\b/g, (_, num) => {
     return `(${parseFloat(num) * 1e3})`
   })
-
-  // Handle M scale — need original casing. Use a separate pass on original expr.
-  let casedExpr = expr
-  for (const [varName, value] of Object.entries(variables.value)) {
-    if (varName.startsWith('_')) continue
-    const regex = new RegExp(`\\b${varName}\\b`, 'gi')
-    if (typeof value === 'object' && value.value !== undefined) {
-      casedExpr = casedExpr.replace(regex, `(${value.value})`)
-    } else if (typeof value !== 'string' || !value.endsWith?.('%')) {
-      casedExpr = casedExpr.replace(regex, `(${value})`)
-    }
-  }
-  const mScaleRegex = /(\d+(?:\.\d+)?)\s*M\b/g
-  let mMatch
-  while ((mMatch = mScaleRegex.exec(casedExpr)) !== null) {
-    const num = parseFloat(mMatch[1])
-    const fullMatch = mMatch[0].toLowerCase()
-    expression = expression.replace(fullMatch, `(${num * 1e6})`)
-  }
 
   // Handle percentages
   expression = handlePercentages(expression)
@@ -287,10 +286,12 @@ export const evaluateMath = (expr) => {
   expression = expression.replace(/⊕/g, '^')
   expression = expression.replace(/⊘/g, '%')
 
-  const cleanExpr = expression.replace(/\s/g, '')
+  // Space-separated digit groups ("1 000 000") form one number. Other numbers
+  // separated only by spaces ("2 3") are an error.
+  const cleanExpr = expression.replace(/(?<=\d)\s+(?=\d{3}(?!\d))/g, '')
   try {
-    const result = new Function(`return ${cleanExpr}`)()
-    if (typeof result !== 'number' || !isFinite(result)) throw new Error('Invalid result')
+    const result = evaluateArithmetic(cleanExpr)
+    if (!isFinite(result)) throw new Error('Invalid result')
     return result
   } catch {
     throw new Error('Invalid expression')

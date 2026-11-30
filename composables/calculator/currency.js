@@ -1,49 +1,91 @@
 // Currency parsing, conversion, and exchange rate fetching
-import {
-  currencyMap,
-  exchangeRates,
-  ratesFetched,
-  variables,
-  previousResult,
-  previousResultCurrency,
-} from './constants'
+import { CURRENCY_SYMBOL_RE, currencyMap } from './constants'
 import { SCALE_SUFFIX, SCALED_NUM_RE, applyScale } from './scales'
 import { evaluateMath } from './math'
 
-// Regex for matching code-based currency amounts like "56 EUR", "2k usd", "1.5M gbp", "56EUR"
-const CODE_CURRENCY_RE =
-  /(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?\s*([a-zA-Z]+)/g
+import { isCurrencyVariable } from './context'
+
+const SYM = CURRENCY_SYMBOL_RE
+const NUM = String.raw`(\d+(?:\.\d+)?)`
+
+// Prefix symbol amount: "€50", "$2k". Groups: symbol, number, scale.
+const PREFIX_SYMBOL_SRC = String.raw`(${SYM})\s*${NUM}\s*(${SCALE_SUFFIX})?`
+// Postfix symbol amount: "50€", "2k$". Groups: number, scale, symbol.
+const POSTFIX_SYMBOL_SRC = String.raw`${NUM}\s*(${SCALE_SUFFIX})?\s*(${SYM})`
+
+// Code-based currency amounts like "56 EUR", "2k usd", "1.5M gbp", "56EUR"
+const CODE_CURRENCY_SRC = String.raw`${NUM}\s*(${SCALE_SUFFIX})?\s*([a-zA-Z]+)`
+
+const HAS_SYMBOL_RE = new RegExp(SYM)
+
+/**
+ * Resolve a code, name or symbol ("eur", "EUR", "euro", "€", "R$") to a
+ * currency code. Letter-only keys are matched case-insensitively; symbols
+ * exactly. Unknown tokens are upper-cased and checked against the rates.
+ */
+export const resolveCurrency = (token) => {
+  const isSymbol = /[^\p{L}\p{N}]/u.test(token)
+  return (
+    currencyMap[token.toLowerCase()] ??
+    (isSymbol ? currencyMap[token] : undefined) ??
+    token.toUpperCase()
+  )
+}
 
 // Replace code-based currency amounts (e.g. "56 EUR") with their USD value in an expression
-const replaceCodeCurrencies = (expr, targetCurrency) => {
-  return expr.replace(CODE_CURRENCY_RE, (match, num, scale, code) => {
-    const currency = currencyMap[code.toLowerCase()] || code.toUpperCase()
-    if (exchangeRates.value[currency]) {
+const replaceCodeCurrencies = (expr, targetCurrency, rates) => {
+  return expr.replace(new RegExp(CODE_CURRENCY_SRC, 'g'), (match, num, scale, code) => {
+    const currency = resolveCurrency(code)
+    const rate = rates[currency]
+    if (rate) {
       const val = applyScale(num, scale)
       if (targetCurrency && currency === targetCurrency) return `(${val})`
-      const usdVal = val / exchangeRates.value[currency]
-      return `(${usdVal})`
+      return `(${val / rate})`
     }
     return match
   })
 }
 
 // Find all code-based currency matches in an expression
-const findCodeCurrencyMatches = (input) => {
+const findCodeCurrencyMatches = (input, rates) => {
   const matches = []
-  const re = new RegExp(CODE_CURRENCY_RE.source, 'g')
-  let m
-  while ((m = re.exec(input)) !== null) {
-    const code = m[3]
-    const currency = currencyMap[code.toLowerCase()] || code.toUpperCase()
-    if (exchangeRates.value[currency]) {
-      matches.push({ value: applyScale(m[1], m[2]), currency })
-    }
+  for (const m of input.matchAll(new RegExp(CODE_CURRENCY_SRC, 'g'))) {
+    const currency = resolveCurrency(m[3])
+    if (rates[currency]) matches.push({ value: applyScale(m[1], m[2]), currency })
   }
   return matches
 }
 
-// Fetch live exchange rates
+const findSymbolMatches = (input) => {
+  const matches = []
+  for (const m of input.matchAll(new RegExp(PREFIX_SYMBOL_SRC, 'g'))) {
+    matches.push({ symbol: m[1], value: applyScale(m[2], m[3]), currency: currencyMap[m[1]] })
+  }
+  for (const m of input.matchAll(new RegExp(POSTFIX_SYMBOL_SRC, 'g'))) {
+    matches.push({ symbol: m[3], value: applyScale(m[1], m[2]), currency: currencyMap[m[3]] })
+  }
+  return matches
+}
+
+// Currency-tagged variables (and "prev", when the previous line had a currency)
+// that appear in the expression
+const findCurrencyVariables = (input, ctx) => {
+  const found = []
+  for (const [name, val] of Object.entries(ctx.variables)) {
+    if (isCurrencyVariable(val) && new RegExp(`\\b${name}\\b`, 'i').test(input)) {
+      found.push({ name, value: val.value, currency: val.currency })
+    }
+  }
+  if (/\bprev\b/i.test(input) && ctx.previousResult !== null && ctx.previousResultCurrency) {
+    found.push({ name: 'prev', value: ctx.previousResult, currency: ctx.previousResultCurrency })
+  }
+  return found
+}
+
+/**
+ * Fetch live exchange rates (base USD). Returns null if every provider fails;
+ * callers keep their current rates in that case.
+ */
 export const fetchExchangeRates = async () => {
   const tryFetch = async (url) => {
     const res = await fetch(url)
@@ -51,19 +93,10 @@ export const fetchExchangeRates = async () => {
     return res.json()
   }
 
-  const applyRates = (rates) => {
-    rates.USD = 1
-    exchangeRates.value = rates
-    ratesFetched.value = true
-  }
-
   // Primary: ExchangeRate-API (base USD)
   try {
     const data = await tryFetch('https://open.er-api.com/v6/latest/USD')
-    if (data?.result === 'success' && data?.rates) {
-      applyRates({ ...data.rates })
-      return
-    }
+    if (data?.result === 'success' && data?.rates) return { ...data.rates, USD: 1 }
   } catch {
     /* fall through to secondary */
   }
@@ -84,71 +117,67 @@ export const fetchExchangeRates = async () => {
     if (data?.usd) {
       const rates = {}
       for (const [code, rate] of Object.entries(data.usd)) {
-        rates[code.toUpperCase()] = rate
+        if (typeof rate === 'number') rates[code.toUpperCase()] = rate
       }
-      applyRates(rates)
-      return
+      return { ...rates, USD: 1 }
     }
   } catch {
     /* fall through */
   }
 
   console.warn('Failed to fetch exchange rates from all providers, using hardcoded fallback values')
+  return null
 }
 
-export const parseCurrency = (input) => {
+export const parseCurrency = (input, rates) => {
   // "$30", "€50", "£100", "$2k", "€1.5M", "$3 million"
-  const symbolScaleRe = new RegExp(`^([€$£¥₹₽])\\s*${SCALED_NUM_RE}(.*)$`)
-  const symbolMatch = input.match(symbolScaleRe)
+  const symbolMatch = input.match(new RegExp(`^(${SYM})\\s*${SCALED_NUM_RE}(.*)$`))
   if (symbolMatch) {
-    const currency = currencyMap[symbolMatch[1]]
-    const value = applyScale(symbolMatch[2], symbolMatch[3])
-    const rest = symbolMatch[4].trim()
-    return { value, currency, rest }
+    return {
+      value: applyScale(symbolMatch[2], symbolMatch[3]),
+      currency: currencyMap[symbolMatch[1]],
+      rest: symbolMatch[4].trim(),
+    }
   }
 
   // "3€", "50£", "2k€", "1.5M€" (postfix symbol)
-  const postfixSymbolRe = new RegExp(`^${SCALED_NUM_RE}\\s*([€$£¥₹₽])(.*)$`)
-  const postfixMatch = input.match(postfixSymbolRe)
+  const postfixMatch = input.match(new RegExp(`^${SCALED_NUM_RE}\\s*(${SYM})(.*)$`))
   if (postfixMatch) {
-    const currency = currencyMap[postfixMatch[3]]
-    const value = applyScale(postfixMatch[1], postfixMatch[2])
-    const rest = postfixMatch[4].trim()
-    return { value, currency, rest }
+    return {
+      value: applyScale(postfixMatch[1], postfixMatch[2]),
+      currency: currencyMap[postfixMatch[3]],
+      rest: postfixMatch[4].trim(),
+    }
   }
 
   // "100 USD", "50 EUR", "2k EUR", "1.5M usd", "3 million eur", "100EUR"
-  const codeScaleRe = new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*(${SCALE_SUFFIX})?\\s*([a-zA-Z]+)(.*)$`)
-  const codeMatch = input.match(codeScaleRe)
+  const codeMatch = input.match(
+    new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*(${SCALE_SUFFIX})?\\s*([a-zA-Z]+)(.*)$`),
+  )
   if (codeMatch) {
-    const value = applyScale(codeMatch[1], codeMatch[2])
-    const code = codeMatch[3].trim()
-    const rest = codeMatch[4].trim()
-    const currency = currencyMap[code.toLowerCase()] || code.toUpperCase()
-    if (exchangeRates.value[currency]) {
-      return { value, currency, rest }
+    const currency = resolveCurrency(codeMatch[3].trim())
+    if (rates[currency]) {
+      return {
+        value: applyScale(codeMatch[1], codeMatch[2]),
+        currency,
+        rest: codeMatch[4].trim(),
+      }
     }
   }
 
   return null
 }
 
-export const convertCurrency = (value, fromCurrency, toCurrency) => {
-  const fromRate = exchangeRates.value[fromCurrency]
-  const toRate = exchangeRates.value[toCurrency]
+export const convertCurrency = (value, fromCurrency, toCurrency, rates) => {
+  const fromRate = rates[fromCurrency]
+  const toRate = rates[toCurrency]
   if (!fromRate || !toRate) throw new Error('Unknown currency')
-  const usd = value / fromRate
-  return usd * toRate
+  return (value / fromRate) * toRate
 }
 
 // Collect all distinct currencies present in an expression context
-const collectCurrencies = (symbolMatches, currencyVarsInExpr, codeCurrencyMatches) => {
-  const currencies = new Set()
-  for (const s of symbolMatches) currencies.add(s.currency)
-  for (const cv of currencyVarsInExpr) currencies.add(cv.currency)
-  for (const cm of codeCurrencyMatches) currencies.add(cm.currency)
-  return currencies
-}
+const collectCurrencies = (symbolMatches, currencyVars, codeMatches) =>
+  new Set([...symbolMatches, ...currencyVars, ...codeMatches].map((m) => m.currency))
 
 // Replace all currency tokens in an expression with numeric values.
 // If allSameCurrency is true, just strip symbols and use raw values.
@@ -156,67 +185,65 @@ const collectCurrencies = (symbolMatches, currencyVarsInExpr, codeCurrencyMatche
 const replaceCurrencyTokens = (
   expr,
   symbolMatches,
-  currencyVarsInExpr,
-  codeCurrencyMatches,
+  currencyVars,
+  codeMatches,
   allSameCurrency,
+  rates,
 ) => {
-  let result = expr
+  const toNumber = (val, currency) => (allSameCurrency ? `(${val})` : `(${val / rates[currency]})`)
 
-  // Match prefix symbols: €50, $2k
-  result = result.replace(
-    /([€$£¥₹₽])\s*(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?/g,
-    (_, symbol, num, scale) => {
-      const cur = currencyMap[symbol]
-      const val = applyScale(num, scale)
-      if (allSameCurrency) return `(${val})`
-      return `(${val / exchangeRates.value[cur]})`
-    },
+  let result = expr.replace(new RegExp(PREFIX_SYMBOL_SRC, 'g'), (_, symbol, num, scale) =>
+    toNumber(applyScale(num, scale), currencyMap[symbol]),
+  )
+  result = result.replace(new RegExp(POSTFIX_SYMBOL_SRC, 'g'), (_, num, scale, symbol) =>
+    toNumber(applyScale(num, scale), currencyMap[symbol]),
   )
 
-  // Match postfix symbols: 50€, 2k$
-  result = result.replace(
-    /(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?\s*([€$£¥₹₽])/g,
-    (_, num, scale, symbol) => {
-      const cur = currencyMap[symbol]
-      const val = applyScale(num, scale)
-      if (allSameCurrency) return `(${val})`
-      return `(${val / exchangeRates.value[cur]})`
-    },
-  )
-
-  for (const cv of currencyVarsInExpr) {
-    const regex = new RegExp(`\\b${cv.name}\\b`, 'gi')
-    if (allSameCurrency) {
-      result = result.replace(regex, `(${cv.value})`)
-    } else {
-      result = result.replace(regex, `(${cv.value / exchangeRates.value[cv.currency]})`)
-    }
+  for (const cv of currencyVars) {
+    result = result.replace(new RegExp(`\\b${cv.name}\\b`, 'gi'), toNumber(cv.value, cv.currency))
   }
 
-  result = replaceCodeCurrencies(
+  return replaceCodeCurrencies(
     result,
     allSameCurrency
-      ? currencyVarsInExpr[0]?.currency ||
-          symbolMatches[0]?.currency ||
-          codeCurrencyMatches[0]?.currency
+      ? currencyVars[0]?.currency || symbolMatches[0]?.currency || codeMatches[0]?.currency
       : null,
+    rates,
   )
-
-  return result
 }
 
-export const handleCurrencyExpression = (input) => {
-  const noResult = { value: 0, currency: null, hasCurrency: false, isConverted: false }
+// Two currency amounts joined by an operator: "$30 + €20", "30€ - 20$", "3€ * $2"
+// Groups 1-3: first amount as prefix symbol, 4-6: as postfix; 7: operator;
+// 8-10: second amount as prefix, 11-13: as postfix.
+const CURRENCY_ARITH_RE = new RegExp(
+  `^(?:${PREFIX_SYMBOL_SRC}|${POSTFIX_SYMBOL_SRC})\\s*([+\\-*/])\\s*(?:${PREFIX_SYMBOL_SRC}|${POSTFIX_SYMBOL_SRC})$`,
+)
+
+const applyOp = (a, op, b) => {
+  if (op === '+') return a + b
+  if (op === '-') return a - b
+  if (op === '*') return a * b
+  return a / b
+}
+
+export const handleCurrencyExpression = (input, ctx) => {
+  const { rates } = ctx
+  const noResult = {
+    value: 0,
+    currency: null,
+    hasCurrency: false,
+    isConverted: false,
+  }
 
   // "$30 in EUR" or "€50 in USD" or "(a + $4) in GBP"
-  const convMatch = input.match(/^(.+?)\s+in\s+([a-zA-Z€$£¥₹₽]+)$/i)
+  const convMatch = input.match(new RegExp(`^(.+?)\\s+in\\s+([a-zA-Z]+|${SYM})$`, 'i'))
   if (convMatch) {
     const sourceExpr = convMatch[1].trim()
-    const targetStr = convMatch[2].trim()
-    const targetCurrency = currencyMap[targetStr.toLowerCase()] || targetStr.toUpperCase()
+    const targetCurrency = resolveCurrency(convMatch[2].trim())
+    const targetRate = rates[targetCurrency]
 
-    if (exchangeRates.value[targetCurrency]) {
-      const parsed = parseCurrency(sourceExpr)
+    if (targetRate) {
+      const parsed = parseCurrency(sourceExpr, rates)
       if (parsed && !parsed.rest) {
         if (parsed.currency === targetCurrency) {
           return {
@@ -226,65 +253,15 @@ export const handleCurrencyExpression = (input) => {
             isConverted: false,
           }
         }
-        const converted = convertCurrency(parsed.value, parsed.currency, targetCurrency)
+        const converted = convertCurrency(parsed.value, parsed.currency, targetCurrency, rates)
         return { value: converted, currency: targetCurrency, hasCurrency: true, isConverted: true }
       }
 
-      const hasCurrencySymbols = /[€$£¥₹₽]/.test(sourceExpr)
-      let hasCurrencyVars = false
-      const cvarsInSource = []
-      for (const [varName, varVal] of Object.entries(variables.value)) {
-        if (varName.startsWith('_')) continue
-        if (typeof varVal === 'object' && varVal.currency) {
-          const regex = new RegExp(`\\b${varName}\\b`, 'i')
-          if (regex.test(sourceExpr)) {
-            hasCurrencyVars = true
-            cvarsInSource.push({ name: varName, value: varVal.value, currency: varVal.currency })
-          }
-        }
-      }
+      const cvarsInSource = findCurrencyVariables(sourceExpr, ctx)
+      const codeMatches = findCodeCurrencyMatches(sourceExpr, rates)
 
-      // Also treat 'prev' as a currency variable if it has currency metadata
-      if (
-        /\bprev\b/i.test(sourceExpr) &&
-        previousResult.value !== null &&
-        previousResultCurrency.value
-      ) {
-        hasCurrencyVars = true
-        cvarsInSource.push({
-          name: 'prev',
-          value: previousResult.value,
-          currency: previousResultCurrency.value,
-        })
-      }
-
-      const codeMatches = findCodeCurrencyMatches(sourceExpr)
-      const hasCodeCurrencies = codeMatches.length > 0
-
-      if (hasCurrencySymbols || hasCurrencyVars || hasCodeCurrencies) {
-        const symbolMatches = []
-        // Match prefix symbols: €50, $2k
-        const symPreRe =
-          /([€$£¥₹₽])\s*(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?/g
-        let sm
-        while ((sm = symPreRe.exec(sourceExpr)) !== null) {
-          symbolMatches.push({
-            symbol: sm[1],
-            value: applyScale(sm[2], sm[3]),
-            currency: currencyMap[sm[1]],
-          })
-        }
-        // Match postfix symbols: 50€, 2k$
-        const symPostRe =
-          /(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?\s*([€$£¥₹₽])/g
-        while ((sm = symPostRe.exec(sourceExpr)) !== null) {
-          symbolMatches.push({
-            symbol: sm[3],
-            value: applyScale(sm[1], sm[2]),
-            currency: currencyMap[sm[3]],
-          })
-        }
-
+      if (HAS_SYMBOL_RE.test(sourceExpr) || cvarsInSource.length > 0 || codeMatches.length > 0) {
+        const symbolMatches = findSymbolMatches(sourceExpr)
         const allCurrencies = collectCurrencies(symbolMatches, cvarsInSource, codeMatches)
         const allSame = allCurrencies.size === 1 && allCurrencies.has(targetCurrency)
 
@@ -296,11 +273,11 @@ export const handleCurrencyExpression = (input) => {
             cvarsInSource,
             codeMatches,
             true,
+            rates,
           )
           try {
-            const result = evaluateMath(expr)
             return {
-              value: result,
+              value: evaluateMath(expr, ctx),
               currency: targetCurrency,
               hasCurrency: true,
               isConverted: false,
@@ -317,12 +294,11 @@ export const handleCurrencyExpression = (input) => {
           cvarsInSource,
           codeMatches,
           false,
+          rates,
         )
         try {
-          const usdResult = evaluateMath(expr)
-          const converted = usdResult * exchangeRates.value[targetCurrency]
           return {
-            value: converted,
+            value: evaluateMath(expr, ctx) * targetRate,
             currency: targetCurrency,
             hasCurrency: true,
             isConverted: true,
@@ -333,8 +309,8 @@ export const handleCurrencyExpression = (input) => {
       }
 
       try {
-        const value = evaluateMath(sourceExpr)
-        const converted = convertCurrency(value, 'USD', targetCurrency)
+        const value = evaluateMath(sourceExpr, ctx)
+        const converted = convertCurrency(value, 'USD', targetCurrency, rates)
         return { value: converted, currency: targetCurrency, hasCurrency: true, isConverted: true }
       } catch (_e) {
         /* fall through */
@@ -343,95 +319,35 @@ export const handleCurrencyExpression = (input) => {
   }
 
   // Currency arithmetic: "$30 + €20", "$2k + €500", "$1.5M - €200k", "30€ + 20$", "3€ + $2"
-  // Match prefix or postfix symbol on each operand
-  const currArithMatch = input.match(
-    /^(?:([€$£¥₹₽])\s*(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?|(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?\s*([€$£¥₹₽]))\s*([+\-*/])\s*(?:([€$£¥₹₽])\s*(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?|(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?\s*([€$£¥₹₽]))$/,
-  )
-  if (currArithMatch) {
-    // First operand: prefix groups [1,2,3] or postfix groups [4,5,6]
-    const sym1 = currArithMatch[1] || currArithMatch[6]
-    const num1 = currArithMatch[1] ? currArithMatch[2] : currArithMatch[4]
-    const scale1 = currArithMatch[1] ? currArithMatch[3] : currArithMatch[5]
+  const arith = input.match(CURRENCY_ARITH_RE)
+  if (arith) {
+    const sym1 = arith[1] ?? arith[6]
+    const val1 = arith[1] ? applyScale(arith[2], arith[3]) : applyScale(arith[4], arith[5])
+    const op = arith[7]
+    const sym2 = arith[8] ?? arith[13]
+    const val2 = arith[8] ? applyScale(arith[9], arith[10]) : applyScale(arith[11], arith[12])
     const cur1 = currencyMap[sym1]
-    const val1 = applyScale(num1, scale1)
-    const op = currArithMatch[7]
-    // Second operand: prefix groups [8,9,10] or postfix groups [11,12,13]
-    const sym2 = currArithMatch[8] || currArithMatch[13]
-    const num2 = currArithMatch[8] ? currArithMatch[9] : currArithMatch[11]
-    const scale2 = currArithMatch[8] ? currArithMatch[10] : currArithMatch[12]
     const cur2 = currencyMap[sym2]
-    const val2 = applyScale(num2, scale2)
 
-    let result
-    if (cur1 === cur2) {
-      // Same currency — plain math, no conversion
-      if (op === '+') result = val1 + val2
-      else if (op === '-') result = val1 - val2
-      else if (op === '*') result = val1 * val2
-      else if (op === '/') result = val1 / val2
-    } else {
-      // Mixed currencies — convert second operand to first currency
-      const converted2 = convertCurrency(val2, cur2, cur1)
-      if (op === '+') result = val1 + converted2
-      else if (op === '-') result = val1 - converted2
-      else if (op === '*') result = val1 * converted2
-      else if (op === '/') result = val1 / converted2
+    // Mixed currencies — convert the second operand to the first currency
+    const operand2 = cur1 === cur2 ? val2 : convertCurrency(val2, cur2, cur1, rates)
+    return {
+      value: applyOp(val1, op, operand2),
+      currency: cur1,
+      hasCurrency: true,
+      isConverted: false,
     }
-
-    return { value: result, currency: cur1, hasCurrency: true, isConverted: false }
   }
 
   // Simple currency: "$30", "€50"
-  const parsed = parseCurrency(input)
+  const parsed = parseCurrency(input, rates)
   if (parsed && !parsed.rest) {
     return { value: parsed.value, currency: parsed.currency, hasCurrency: true, isConverted: false }
   }
 
-  // Check if expression involves currency variables
-  const currencyVarsInExpr = []
-  for (const [varName, varVal] of Object.entries(variables.value)) {
-    if (varName.startsWith('_')) continue
-    if (typeof varVal === 'object' && varVal.currency) {
-      const regex = new RegExp(`\\b${varName}\\b`, 'i')
-      if (regex.test(input)) {
-        currencyVarsInExpr.push({ name: varName, value: varVal.value, currency: varVal.currency })
-      }
-    }
-  }
-
-  // Also treat 'prev' as a currency variable if it has currency metadata
-  if (/\bprev\b/i.test(input) && previousResult.value !== null && previousResultCurrency.value) {
-    currencyVarsInExpr.push({
-      name: 'prev',
-      value: previousResult.value,
-      currency: previousResultCurrency.value,
-    })
-  }
-
-  const symbolMatches = []
-  // Match prefix symbols: €50, $2k
-  const symbolRegex =
-    /([€$£¥₹₽])\s*(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?/g
-  let sMatch
-  while ((sMatch = symbolRegex.exec(input)) !== null) {
-    symbolMatches.push({
-      symbol: sMatch[1],
-      value: applyScale(sMatch[2], sMatch[3]),
-      currency: currencyMap[sMatch[1]],
-    })
-  }
-  // Match postfix symbols: 50€, 2k$
-  const postfixSymbolRegex =
-    /(\d+(?:\.\d+)?)\s*([kK]|M|thousand|thousands|million|millions|billion|billions|trillion|trillions)?\s*([€$£¥₹₽])/g
-  while ((sMatch = postfixSymbolRegex.exec(input)) !== null) {
-    symbolMatches.push({
-      symbol: sMatch[3],
-      value: applyScale(sMatch[1], sMatch[2]),
-      currency: currencyMap[sMatch[3]],
-    })
-  }
-
-  const codeCurrencyMatches = findCodeCurrencyMatches(input)
+  const currencyVarsInExpr = findCurrencyVariables(input, ctx)
+  const symbolMatches = findSymbolMatches(input)
+  const codeCurrencyMatches = findCodeCurrencyMatches(input, rates)
 
   const hasCurrencyContext =
     currencyVarsInExpr.length > 0 || symbolMatches.length > 0 || codeCurrencyMatches.length > 0
@@ -460,19 +376,18 @@ export const handleCurrencyExpression = (input) => {
     const allCurrencies = collectCurrencies(symbolMatches, currencyVarsInExpr, codeCurrencyMatches)
     const allSameCurrency = allCurrencies.size === 1
 
-    let expr = replaceCurrencyTokens(
+    const expr = replaceCurrencyTokens(
       input,
       symbolMatches,
       currencyVarsInExpr,
       codeCurrencyMatches,
       allSameCurrency,
+      rates,
     )
 
     try {
-      const mathResult = evaluateMath(expr)
-      const finalValue = allSameCurrency
-        ? mathResult
-        : mathResult * exchangeRates.value[primaryCurrency]
+      const mathResult = evaluateMath(expr, ctx)
+      const finalValue = allSameCurrency ? mathResult : mathResult * rates[primaryCurrency]
       return { value: finalValue, currency: primaryCurrency, hasCurrency: true, isConverted: false }
     } catch (_e) {
       /* fall through */

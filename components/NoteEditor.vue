@@ -96,6 +96,7 @@ import { automergeSyncPlugin } from '@automerge/automerge-codemirror'
 import { collabPresenceExtension, collabPresenceTheme } from '~/utils/collabPresence.js'
 import { numoriLanguage, numoriLightTheme, numoriDarkTheme } from '~/composables/useNumoriLanguage'
 import { formatDisplay } from '~/composables/useDisplayFormatter'
+import { formatLiveTime } from '~/composables/calculator/datetime'
 import {
   setInlineResults,
   setMdDecorations,
@@ -153,7 +154,7 @@ const updateUndoRedoState = () => {
   canRedo.value = redoDepth(editorView.state) > 0
 }
 
-const { evaluateLines } = useCalculator()
+const { evaluateLines, exchangeRates } = useCalculator()
 const colorMode = useColorMode()
 const autoCopyResult = computed(() => props.localePreferences?.autoCopyResult !== false)
 
@@ -499,9 +500,7 @@ const tickLiveTime = () => {
   for (const line of raw) {
     if (!line.liveTime) continue
     const now = new Date()
-    line.result = line.iana
-      ? now.toLocaleString('en-US', { timeZone: line.iana })
-      : now.toLocaleString('en-US')
+    line.result = formatLiveTime(now, line.iana)
     line.value = now.getTime()
   }
   reformatDisplay()
@@ -659,6 +658,8 @@ watch(() => props.content, (newContent) => {
 })
 
 const debouncedUpdateLines = useDebounceFn((text) => updateLines(text), 80)
+// Live exchange rates load after startup; recompute currency results with them
+watch(exchangeRates, () => updateLines(localContent.value))
 watch(localContent, (newContent) => {
   if (!suppressEmit) emit('update:content', newContent)
   debouncedUpdateLines(newContent)
