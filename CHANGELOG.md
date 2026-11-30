@@ -5,6 +5,50 @@ Notable changes to Numori Notes. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **Note text can no longer run as JavaScript.** The calculator evaluated
+  expressions with `new Function`; a crafted note (shared, imported or
+  collaborative) could run script in the app. Expressions are now parsed by the
+  calculator's own tokenizer and parser.
+
+### Added
+
+- **Default currency** (Settings → Locales). Plain numbers converted to a
+  currency ("100 in EUR") are read as this currency; each regional preset sets it.
+- **Written dates**: `2026-03-11`, `11/03/2026` (order from the date format
+  setting), with arithmetic such as `11/03/2026 + 1 week`.
+- **Units that combine**: `5 m * 3 m` = 15 sq m, `100 km / 2 h` = 50 km/h,
+  `100 km * 8 l/100km` = 8 l.
+- Time zone conversions from a city (`9 am London in Tokyo`), 24-hour times, and
+  the date when the converted time falls on another day.
+
+### Changed
+
+- The calculator works in exact decimals (0.1 + 0.2 = 0.3) and uses exact unit
+  definitions (US gallon 3.785411784 l, pound 0.45359237 kg).
+- About 30× faster on long notes.
+- Sums keep units and currencies, skip dates, percentages and earlier sums, and
+  give no result when kinds can't be combined (km and hours).
+- Time zone abbreviations are fixed offsets (`PST` is always UTC−8); cities
+  follow daylight saving.
+- Results group thousands in every number format.
+- Syntax highlighting follows the calculator's own tokenizer.
+
+### Fixed
+
+- Exponents (`1e-5`), nested function arguments, thousands commas, `-2^2`,
+  factorial of non-integers, `mod` of negatives, `round(-2.5)`, `sin(π)`,
+  odd roots of negatives.
+- List bullets were read as minus signs (`- 50` was −50); struck-through
+  amounts were counted.
+- Adding days across a daylight saving change; month ends (Jan 31 + 1 month);
+  locale-dependent date output.
+- `em`/`rem` set in one note leaked into others; BTC/ETH rates disappeared
+  after live rates loaded; most currency symbols (₩, R$, …) were not recognised.
+- Times and ratios in text ("Meeting at 10:30") were added to sums.
+- Exports ignored number/date preferences.
+
 ### Changed
 
 - **Upgraded to Numori UI 0.3.0 and moved shared UI out of the app.** Four local

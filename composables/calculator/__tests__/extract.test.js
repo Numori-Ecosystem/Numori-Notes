@@ -68,4 +68,8 @@ describe('extractTrailingNumber', () => {
     expect(result.value).toBe(500)
     expect(result.currency).toBeNull()
   })
+  it('returns null for a time of day', () => {
+    expect(extractTrailingNumber('Call at 3 pm')).toBeNull()
+    expect(extractTrailingNumber('Lunch at 12 AM')).toBeNull()
+  })
 })

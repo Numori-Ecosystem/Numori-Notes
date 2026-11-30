@@ -22,6 +22,8 @@ export const extractTrailingNumber = (input, rates = FALLBACK_RATES) => {
   if (isNaN(value)) return null
 
   const suffix = match[2]
+  // "Call at 3 pm" ends in a time of day, not an amount
+  if (suffix && /^[ap]\.?m\.?$/i.test(suffix)) return null
   if (suffix) {
     const currencyCode = resolveCurrency(suffix)
     if (rates[currencyCode]) {
