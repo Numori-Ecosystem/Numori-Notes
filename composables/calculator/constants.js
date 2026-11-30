@@ -366,9 +366,6 @@ export const timezoneOffsets = timezoneData.timezoneOffsets
 // City to timezone mapping — loaded from data/timezones.json
 export const cityTimezones = timezoneData.cityTimezones
 
-// Timezone abbreviation to IANA mapping — loaded from data/timezones.json
-export const tzAbbrToIANA = timezoneData.tzAbbrToIANA
-
 // Every currency symbol in data/currencies.json ("$", "€", "₩", "R$", "NZ$", …),
 // as a regex alternation. Longest first so "NZ$" wins over "$".
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

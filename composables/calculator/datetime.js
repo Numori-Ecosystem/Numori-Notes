@@ -58,7 +58,7 @@ const wallTimeIn = (iana, instant) => {
 }
 
 /** UTC offset in hours of an IANA zone at an instant (accounts for DST). */
-export const offsetHoursAt = (iana, instant) => {
+const offsetHoursAt = (iana, instant) => {
   const t = wallTimeIn(iana, instant)
   const asUTC = Date.UTC(t.year, t.month - 1, t.day, t.hour, t.minute, t.second)
   return (asUTC - Math.floor(instant / 1000) * 1000) / HOUR_MS
@@ -84,7 +84,7 @@ const CONVERSION_RE = new RegExp(
 )
 
 /** { iana } for a city, { offset } (hours) for an abbreviation, or null. */
-export const resolveZone = (text) => {
+const resolveZone = (text) => {
   const name = text.trim().replace(/\s+/g, ' ')
   const offset = timezoneOffsets[name.toUpperCase()]
   if (offset !== undefined) return { offset }

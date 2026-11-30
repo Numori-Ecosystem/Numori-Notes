@@ -40,5 +40,3 @@ export const setVariable = (ctx, name, value) => {
 
 /** Value of a variable, or undefined. */
 export const getVariable = (ctx, name) => ctx.variables.get(name.toLowerCase())
-
-export const hasVariable = (ctx, name) => ctx.variables.has(name.toLowerCase())

@@ -43,7 +43,7 @@ const EMPHASIS_RE = /(^|[\s(])(\*\*|__)(?=\S)([^*_]+?)(?<=\S)\2(?=$|[\s:,.;)])/g
 const STRIKETHROUGH_RE = /~~(?=\S)[^~]+?(?<=\S)~~/g
 
 /** The calculation part of a line, without Markdown markup around it. */
-export const stripMarkdown = (line) => {
+const stripMarkdown = (line) => {
   let text = line.replace(QUOTE_PREFIX_RE, '')
   text = text.replace(LIST_PREFIX_RE, '')
   return text.replace(STRIKETHROUGH_RE, '').replace(EMPHASIS_RE, '$1$3').trim()

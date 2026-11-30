@@ -127,6 +127,9 @@ const LOCALE_TIME_RE = /^(\d{1,2}):(\d{2})\s+(AM|PM)$/i
 const DURATION_RE =
   /^([\d.]+)\s+(second|seconds|minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years)$/
 
+const MIXED_DURATION_RE =
+  /^-?\d+ (?:days?|h|min)(?: \d+ (?:h|min))*(?: \d+(?:\.\d+)? s)?$|^-?\d+ (?:days?|h|min) \d+(?:\.\d+)? s$/
+
 /**
  * Check if a string is a special format that should not be touched.
  */
@@ -190,6 +193,11 @@ export const formatDisplay = (display, value, prefs) => {
       return `${String(hours).padStart(2, '0')}:${minutes}`
     }
     return display // already 12h
+  }
+
+  // 4a. Mixed durations like "1 h 40 min" or "5 min 33.33 s" — number format each part
+  if (MIXED_DURATION_RE.test(display)) {
+    return display.replace(/\d+(?:\.\d+)?/g, (n) => formatNumberString(n, numberFormat))
   }
 
   // 4. Duration strings like "5 days" — don't apply precision, just number format

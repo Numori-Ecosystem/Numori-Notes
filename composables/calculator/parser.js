@@ -65,7 +65,7 @@ export const FORMATS = {
 }
 
 // Words with a grammatical role. They never stand for a variable or currency.
-export const KEYWORDS = new Set([
+const KEYWORDS = new Set([
   'in',
   'to',
   'as',

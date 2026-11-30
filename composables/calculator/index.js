@@ -1,13 +1,12 @@
 // Vue wrapper around the calculator engine. The engine itself (./engine.js) is
 // a pure function; this module owns the app-wide exchange rates and keeps them
 // fresh.
-import { ref, shallowRef } from 'vue'
+import { shallowRef } from 'vue'
 import { FALLBACK_RATES } from './constants'
 import { fetchExchangeRates } from './currency'
 import { evaluateLines as evaluate } from './engine'
 
 const exchangeRates = shallowRef({ ...FALLBACK_RATES })
-const ratesFetched = ref(false)
 
 /**
  * Load live rates. Codes the provider doesn't return (e.g. BTC, ETH) keep
@@ -17,7 +16,6 @@ const refreshExchangeRates = async () => {
   const live = await fetchExchangeRates()
   if (!live) return
   exchangeRates.value = { ...FALLBACK_RATES, ...live }
-  ratesFetched.value = true
 }
 
 // Auto-fetch rates once (non-blocking)
@@ -32,7 +30,6 @@ export const useCalculator = () => {
   return {
     evaluateLines,
     fetchExchangeRates: refreshExchangeRates,
-    ratesFetched,
     exchangeRates,
   }
 }

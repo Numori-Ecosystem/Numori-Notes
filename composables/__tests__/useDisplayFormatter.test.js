@@ -128,3 +128,11 @@ describe('date-only results', () => {
     expect(formatDisplay('3/11/2026', null, prefs())).toBe('11/03/2026')
   })
 })
+
+describe('mixed durations', () => {
+  it('format each number, apply no precision', () => {
+    const p = { ...prefs(), numberFormat: 'dot_comma', precisionMode: 'decimals', decimalPlaces: 0 }
+    expect(formatDisplay('5 min 33.33 s', null, p)).toBe('5 min 33,33 s')
+    expect(formatDisplay('1 h 40 min', null, p)).toBe('1 h 40 min')
+  })
+})

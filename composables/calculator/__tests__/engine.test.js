@@ -815,7 +815,7 @@ describe('data rates', () => {
 describe('readable derived results', () => {
   it('times use the largest whole unit', () => {
     expect(result('100 km / 50 km/h')).toBe('2 h')
-    expect(result('100 km / 60 km/h')).toBe('100 min')
+    expect(result('100 km / 60 km/h')).toBe('1 h 40 min')
   })
 })
 
@@ -866,5 +866,26 @@ describe("typing numbers in the user's number format", () => {
   it('dates and hex are unaffected', () => {
     expect(result('11.03.2026', dotComma)).toBe('3/11/2026')
     expect(result('0xFF', dotComma)).toBe('255')
+  })
+})
+
+describe('durations read as people say them', () => {
+  it('computed durations use mixed units', () => {
+    expect(result('4 GB / 50 Mbps')).toBe('10 min 40 s')
+    expect(result('1 km / 3 m/s')).toBe('5 min 33.33 s')
+    expect(result('1000 km / 3 km/h')).toBe('13 days 21 h 20 min')
+    expect(result('now - yesterday', { now: new Date(2026, 5, 15, 9, 30) })).toBe(
+      '1 day 9 h 30 min',
+    )
+  })
+
+  it('whole amounts stay in one unit', () => {
+    expect(result('100 km / 50 km/h')).toBe('2 h')
+    expect(result('500 MB / 10 MB/s')).toBe('50 s')
+    expect(result('next week - today')).toBe('1 week')
+  })
+
+  it('an explicit conversion shows the unit asked for', () => {
+    expect(result('4 GB / 50 Mbps in min')).toBe('10.6666666667 min')
   })
 })

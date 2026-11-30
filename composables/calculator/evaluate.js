@@ -316,7 +316,9 @@ class Evaluator {
     const fuel = sign < 0 && a.u.cat === 'volume' && b.u.cat === 'length'
     const derived = derivedUnit(dims, si, { fuel, operands: [a.u, b.u], amount })
     if (!derived) fail('These units do not combine into a known quantity')
-    return qty(amount.mul(derived.scale), derived.unit)
+    // A computed duration reads as "1 h 40 min" rather than "100 min"
+    const result = qty(amount.mul(derived.scale), derived.unit)
+    return derived.unit.cat === 'time' ? { ...result, mixed: true } : result
   }
 
   power(a, b) {
@@ -378,6 +380,7 @@ class Evaluator {
       return fail('Only money converts to a currency')
     }
 
+    // A new qty: an explicit target shows that unit, not a mixed duration
     if (value.k === 'qty') return qty(this.toUnit(value, target.unit), target.unit, target.name)
     if (value.k === 'num') return qty(value.v, target.unit, target.name)
     return fail('Only quantities convert to a unit')
@@ -462,10 +465,11 @@ const durationOf = (seconds) => {
     const unit = lookupUnit(name)
     const amount = seconds.div(unit.si)
     if (amount.abs().gte(1) && amount.isInteger()) {
-      return qty(amount, unit, amount.abs().eq(1) ? name : `${name}s`)
+      // "1 week" stays; "2010 minutes" reads as "1 day 9 h 30 min"
+      return { ...qty(amount, unit, amount.abs().eq(1) ? name : `${name}s`), mixed: true }
     }
   }
-  return qty(seconds.div(DAY.si), DAY, 'days')
+  return { ...qty(seconds.div(DAY.si), DAY, 'days'), mixed: true }
 }
 
 /**
