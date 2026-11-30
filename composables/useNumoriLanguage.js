@@ -13,17 +13,30 @@
 //   operatorKeyword→ conversion glue: in, to, as, into, of, on, off
 //   typeName       → date/time words: now, today, tomorrow, yesterday, time, next/last week/month/year
 //   name.definition→ functions: sqrt(), round(), sin(), fromunix(), etc.
-//   atom           → constants: pi, e, tau, phi, c
-//   unit           → currency symbols/codes, %, unit suffixes (km, lb, mpg…)
-//   number         → numeric literals (incl. hex, bin, oct) and numbers with units
+//   atom           → constants: pi, e, tau, phi
+//   unit           → currency symbols/codes/names, %, units (km, lb, miles per gallon…)
+//   number         → numeric literals (incl. hex, bin, oct, 1,000, 2k, 3 million)
 //   variableName   → user-defined identifiers
 //   operator       → arithmetic: + - * / ^ = and word operators
 //   bracket        → ( )
-//   string         → scale words: k, M, thousand, million, billion, trillion
+//
+// Tokens come from the calculator's own lexer, so highlighting follows the
+// same rules as calculation.
 
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import { EditorView } from '@codemirror/view'
+import { FALLBACK_RATES } from '~/composables/calculator/constants'
+import { resolveCurrency } from '~/composables/calculator/currency'
+import { tokenize } from '~/composables/calculator/lexer'
+import {
+  AGGREGATES,
+  CONSTANTS,
+  DATE_WORDS,
+  FORMATS,
+  FUNCTIONS,
+  RELATIVE_PERIODS,
+} from '~/composables/calculator/parser'
 
 export const numoriStreamParser = {
   startState() {
@@ -65,107 +78,86 @@ export const numoriStreamParser = {
     // ── Inline comments (// mid-line) ────────────────────────────
     if (stream.match(/\/\/.*$/)) return 'comment'
 
-    // ── Date / time keywords ─────────────────────────────────────
-    if (stream.match(/\b(now|time|today|yesterday|tomorrow)\b/)) return 'typeName'
-    if (stream.match(/\b(next|last)\s+(week|month|year)\b/)) return 'typeName'
-
-    // ── Aggregation keywords ─────────────────────────────────────
-    if (stream.match(/\b(sum|sub|total|average|avg|prev)\b/)) return 'keyword'
-
-    // ── Checkbox filter keywords ─────────────────────────────────
-    if (stream.match(/\b(checked|unchecked)\b/)) return 'keyword'
-
-    // ── Conversion glue words ────────────────────────────────────
-    if (stream.match(/\b(in|to|as|into|of|on|off|what|is)\b/)) return 'operatorKeyword'
-
-    // ── Word operators (must come before variable catch-all) ─────
-    if (stream.match(/\b(multiplied\s+by|divide\s+by)\b/)) return 'operator'
-    if (stream.match(/\b(plus|minus|times|divide|mod|and|with|without|subtract|mul|xor)\b/))
-      return 'operator'
-
-    // ── Functions (name followed by open paren) ──────────────────
-    if (
-      stream.match(
-        /\b(sqrt|cbrt|abs|log|ln|fact|round|ceil|floor|sin|cos|tan|arcsin|arccos|arctan|sinh|cosh|tanh|fromunix|root)\s*\(/,
-      )
-    )
-      return 'name.definition'
-    // log with base: "log 2 ("
-    if (stream.match(/\blog\s+\d+\s*\(/)) return 'name.definition'
-    // root with degree: "root 3 ("
-    if (stream.match(/\broot\s+\d+\s*\(/)) return 'name.definition'
-
-    // ── Constants ────────────────────────────────────────────────
-    if (stream.match(/\b(pi|tau|phi)\b/)) return 'atom'
-    if (stream.match(/\bc\b/)) return 'atom'
-    if (stream.match(/\be\b/)) return 'atom'
-
-    // ── Currency symbols ─────────────────────────────────────────
-    if (stream.match(/[$€£¥₹₽]/)) return 'unit'
-
-    // ── Currency codes ───────────────────────────────────────────
-    if (
-      stream.match(
-        /\b(USD|EUR|GBP|JPY|INR|RUB|CAD|AUD|CHF|CNY|NZD|SEK|NOK|DKK|BRL|MXN|ZAR|KRW|SGD|HKD|TRY|PLN|CZK|HUF|THB|MYR|PHP|IDR|TWD|ARS|CLP|COP|PEN|VND|EGP|NGN|KES|GHS|MAD|TND|ILS|SAR|AED|QAR|KWD|BHD|OMR)\b/i,
-      )
-    )
-      return 'unit'
-
-    // ── Percentage with number ───────────────────────────────────
-    if (stream.match(/\d+\.?\d*\s*%/)) return 'unit'
-
-    // ── Scale words (after a number, or standalone) ──────────────
-    if (
-      stream.match(/\b(thousand|thousands|million|millions|billion|billions|trillion|trillions)\b/)
-    )
-      return 'string'
-
-    // ── Numbers with units (spaceless: 100km, 5kg, 30mpg) ───────
-    if (
-      stream.match(
-        /\d+\.?\d*\s*(km|m|cm|mm|ft|feet|foot|inch|inches|yd|yard|yards|mi|mile|miles|nm|kg|g|mg|lb|lbs|oz|tonne|tonnes|stone|l|ml|gal|gallon|gallons|qt|quart|pint|cup|tablespoon|tablespoons|teaspoon|teaspoons|cbm|sec|second|seconds|min|minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years|KB|MB|GB|TB|KiB|MiB|GiB|TiB|byte|bytes|bit|bits|px|pt|em|rem|kph|mph|knot|knots|mpg|mpg_uk|kpl|mpl|kpg|kpg_uk|celsius|fahrenheit|kelvin|acre|acres|hectare|hectares|sqm|sqft|degree|degrees|radian|radians)\b/,
-      )
-    )
-      return 'number'
-
-    // ── Hex, binary, octal literals ──────────────────────────────
-    if (stream.match(/0[xX][0-9a-fA-F]+/)) return 'number'
-    if (stream.match(/0[bB][01]+/)) return 'number'
-    if (stream.match(/0[oO][0-7]+/)) return 'number'
-
-    // ── Plain numbers ────────────────────────────────────────────
-    if (stream.match(/\d+\.?\d*/)) return 'number'
-
-    // ── Scale suffixes (k, M after a number — caught as identifier) ──
-    // These are single-letter scales that follow numbers
-    if (stream.match(/\b[kK]\b/)) return 'string'
-    if (stream.match(/\bM\b/)) return 'string'
-
-    // ── Arithmetic operators ─────────────────────────────────────
-    if (stream.match(/[+\-*/^%]/)) return 'operator'
-    if (stream.match(/[=<>!&|]/)) return 'operator'
-    if (stream.match(/<<|>>/)) return 'operator'
-
-    // ── Brackets ─────────────────────────────────────────────────
-    if (stream.match(/[()]/)) return 'bracket'
-
-    // ── Degree symbol ────────────────────────────────────────────
-    if (stream.match(/°/)) return 'unit'
-
-    // ── Unit words (standalone, not attached to numbers) ─────────
-    if (
-      stream.match(
-        /\b(km|m|cm|mm|ft|feet|foot|inch|inches|yd|yard|yards|mi|mile|miles|nm|kg|g|mg|lb|lbs|oz|tonne|tonnes|stone|l|ml|gal|gallon|gallons|qt|quart|pint|cup|tablespoon|tablespoons|teaspoon|teaspoons|tea\s+spoon|tea\s+spoons|cbm|sec|second|seconds|min|minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years|KB|MB|GB|TB|KiB|MiB|GiB|TiB|byte|bytes|bit|bits|px|pt|em|rem|kph|mph|knot|knots|mpg|mpg_uk|kpl|mpl|kpg|kpg_uk|celsius|fahrenheit|kelvin|acre|acres|hectare|hectares|sqm|sqft|sq|square|cu|cubic|degree|degrees|radian|radians|hex|bin|oct|sci|scientific|per|uk)\b/,
-      )
-    )
-      return 'unit'
-
-    // ── Identifiers (variables) ──────────────────────────────────
-    if (stream.match(/\b[a-zA-Z_]\w*\b/)) return 'variableName'
-
-    stream.next()
-    return null
+    // ── Everything else: the calculator's own tokenizer ──────────
+    // Using the engine's lexer means highlighting agrees with how the line is
+    // calculated: the same units, currency symbols, number forms and words.
+    const rest = stream.string.slice(stream.pos)
+    const [token, next, third] = tokenize(rest, { lenient: true, limit: 3 })
+    if (!token) {
+      stream.skipToEnd()
+      return null
+    }
+    const base = stream.pos
+    const advance = (t) => {
+      stream.pos = base + t.end
+    }
+    advance(token)
+    return classify(token, next, third, advance)
   },
+}
+
+const WORD_OPERATORS = new Set([
+  'plus',
+  'and',
+  'with',
+  'minus',
+  'subtract',
+  'without',
+  'times',
+  'mul',
+  'divide',
+  'mod',
+  'xor',
+])
+const CONVERSION_WORDS = new Set(['in', 'to', 'as', 'of', 'on', 'off', 'what', 'is'])
+const isWord = (t, ...words) => t?.type === 'word' && words.includes(t.text.toLowerCase())
+
+// Highlight role of a token, given the tokens after it. `advance` extends the
+// span over a following token ("next week", "divide by", "log 2 (").
+const classify = (token, next, third, advance) => {
+  switch (token.type) {
+    case 'num':
+      return 'number'
+    case 'unit':
+    case 'sym':
+      return 'unit'
+    case 'op':
+      if (token.text === '%') return 'unit'
+      if (token.text === '(' || token.text === ')') return 'bracket'
+      return 'operator'
+    case 'word':
+      break
+    default:
+      // Characters the calculator doesn't use; "=" marks an assignment
+      return /[=<>!]/.test(token.text) ? 'operator' : null
+  }
+
+  const w = token.text.toLowerCase()
+  if (DATE_WORDS.has(w)) return 'typeName'
+  if (w === 'next' || w === 'last') {
+    const period = next?.type === 'unit' ? next.name : next?.type === 'word' ? next.text : ''
+    if (RELATIVE_PERIODS.has(period.toLowerCase())) {
+      advance(next)
+      return 'typeName'
+    }
+  }
+  if (w in AGGREGATES || w === 'prev' || w === 'checked' || w === 'unchecked') return 'keyword'
+  if ((w === 'multiplied' || w === 'divide') && isWord(next, 'by')) {
+    advance(next)
+    return 'operator'
+  }
+  if (WORD_OPERATORS.has(w)) return 'operator'
+  if (CONVERSION_WORDS.has(w)) return 'operatorKeyword'
+  // Functions: "sqrt(", and "root 3 (" / "log 2 ("
+  if (FUNCTIONS.has(w) && next?.type === 'op' && next.text === '(') return 'name.definition'
+  if ((w === 'root' || w === 'log') && next?.type === 'num' && third?.text === '(') {
+    advance(next)
+    return 'name.definition'
+  }
+  if (CONSTANTS.has(w)) return 'atom'
+  if (w in FORMATS) return 'unit'
+  if (FALLBACK_RATES[resolveCurrency(token.text)]) return 'unit'
+  return 'variableName'
 }
 
 export const numoriLanguage = StreamLanguage.define(numoriStreamParser)

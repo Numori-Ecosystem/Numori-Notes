@@ -196,3 +196,65 @@ describe('Stream parser — normal tokenizing outside code blocks', () => {
     expect(doc[0].tokens.some((t) => t.type === 'variableName')).toBe(true)
   })
 })
+
+describe('Stream parser — roles follow the calculator', () => {
+  const roles = (line) =>
+    tokenizeDoc([line])[0]
+      .tokens.filter((t) => t.text.trim())
+      .map((t) => `${t.text}:${t.type}`)
+
+  it('multi-word units and currency symbols are single tokens', () => {
+    expect(roles('30 miles per gallon in km per litre')).toEqual([
+      '30:number',
+      'miles per gallon:unit',
+      'in:operatorKeyword',
+      'km per litre:unit',
+    ])
+    expect(roles('R$50 + 2k€')).toEqual([
+      'R$:unit',
+      '50:number',
+      '+:operator',
+      '2k:number',
+      '€:unit',
+    ])
+  })
+
+  it('two-word keywords are one span', () => {
+    expect(roles('next week - today')).toEqual([
+      'next week:typeName',
+      '-:operator',
+      'today:typeName',
+    ])
+    expect(roles('20 divide by 4')).toEqual(['20:number', 'divide by:operator', '4:number'])
+    expect(roles('log 2 (8)')).toEqual([
+      'log 2:name.definition',
+      '(:bracket',
+      '8:number',
+      '):bracket',
+    ])
+  })
+
+  it('words are classified like the calculator reads them', () => {
+    expect(roles('price = $120 + 20%')).toEqual([
+      'price:variableName',
+      '=:operator',
+      '$:unit',
+      '120:number',
+      '+:operator',
+      '20:number',
+      '%:unit',
+    ])
+    expect(roles('sum checked in EUR')).toEqual([
+      'sum:keyword',
+      'checked:keyword',
+      'in:operatorKeyword',
+      'EUR:unit',
+    ])
+    expect(roles('1,000 km in hex')).toEqual([
+      '1,000:number',
+      'km:unit',
+      'in:operatorKeyword',
+      'hex:unit',
+    ])
+  })
+})

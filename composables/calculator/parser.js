@@ -50,10 +50,10 @@ export const FUNCTIONS = new Set([
 
 export const CONSTANTS = new Set(['pi', 'π', 'e', 'tau', 'phi'])
 
-const DATE_WORDS = new Set(['now', 'time', 'today', 'yesterday', 'tomorrow'])
-const RELATIVE_PERIODS = new Set(['week', 'month', 'year'])
-const AGGREGATES = { sum: 'sum', total: 'sum', sub: 'sub', average: 'avg', avg: 'avg' }
-const FORMATS = {
+export const DATE_WORDS = new Set(['now', 'time', 'today', 'yesterday', 'tomorrow'])
+export const RELATIVE_PERIODS = new Set(['week', 'month', 'year'])
+export const AGGREGATES = { sum: 'sum', total: 'sum', sub: 'sub', average: 'avg', avg: 'avg' }
+export const FORMATS = {
   hex: 'hex',
   hexadecimal: 'hex',
   bin: 'bin',
@@ -65,7 +65,7 @@ const FORMATS = {
 }
 
 // Words with a grammatical role. They never stand for a variable or currency.
-const KEYWORDS = new Set([
+export const KEYWORDS = new Set([
   'in',
   'to',
   'as',

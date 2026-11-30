@@ -7,6 +7,9 @@
 //   sym   { code }            $, €, R$, NZ$ (currency symbols)
 //   word  { text }            identifiers and keywords: x, sum, in, plus, sqrt, eur
 //   op    { text }            + - * / ^ ** % ( ) & | << >> >>> ~
+//   other { text }            only in lenient mode: a character the language doesn't use
+//
+// Every token also has start and end offsets in the input.
 import { CURRENCY_SYMBOLS, currencyMap } from './constants'
 import { D } from './decimal'
 import { lookupUnit, unitNames } from './units'
@@ -66,12 +69,24 @@ const matchAt = (re, input, i) => {
   return re.exec(input)
 }
 
-/** Split an expression into tokens. Throws LexError on characters it doesn't understand. */
-export const tokenize = (input) => {
-  if (input.length > MAX_LENGTH) throw new LexError('Expression too long')
+/**
+ * Split an expression into tokens. Throws LexError on characters it doesn't
+ * understand, unless lenient (for syntax highlighting text), where they become
+ * "other" tokens.
+ *
+ * @param {string} input
+ * @param {{ lenient?: boolean, limit?: number }} [options]
+ *   limit: stop after this many tokens (the highlighter only looks ahead a little)
+ */
+export const tokenize = (input, { lenient = false, limit = Infinity } = {}) => {
+  if (input.length > MAX_LENGTH && !lenient) throw new LexError('Expression too long')
   const tokens = []
   let i = 0
-  while (i < input.length) {
+  const push = (token, length) => {
+    tokens.push({ ...token, start: i, end: i + length })
+    i += length
+  }
+  while (i < input.length && tokens.length < limit) {
     const ch = input[i]
     if (/\s/.test(ch)) {
       i++
@@ -80,24 +95,22 @@ export const tokenize = (input) => {
 
     const sym = matchAt(SYMBOL_RE, input, i)
     if (sym) {
-      tokens.push({ type: 'sym', code: currencyMap[sym[0]] })
-      i += sym[0].length
+      push({ type: 'sym', code: currencyMap[sym[0]] }, sym[0].length)
       continue
     }
 
     if (/\d/.test(ch) || (ch === '.' && /\d/.test(input[i + 1] ?? ''))) {
       const m = matchAt(NUMBER_RE, input, i)
       let value = parseNumber(m[0])
-      let scaled = false
-      i += m[0].length
+      let length = m[0].length
       // A unit that starts with a scale letter ("5MB", "2 km") is a unit, not a scale.
-      const scale = matchAt(SCALE_LETTER_RE, input, i) ?? matchAt(SCALE_WORD_RE, input, i)
+      const scale =
+        matchAt(SCALE_LETTER_RE, input, i + length) ?? matchAt(SCALE_WORD_RE, input, i + length)
       if (scale) {
         value = value.mul(SCALE[scale[1]] ?? SCALE[scale[1].toLowerCase()])
-        scaled = true
-        i += scale[0].length
+        length += scale[0].length
       }
-      tokens.push({ type: 'num', value, scaled })
+      push({ type: 'num', value, scaled: Boolean(scale) }, length)
       continue
     }
 
@@ -108,14 +121,12 @@ export const tokenize = (input) => {
         exact && (!loose || exact[0].length >= loose[0].length) ? exact[0] : loose?.[0]
       if (unitMatch) {
         const name = unitMatch.replace(/\s+/g, ' ')
-        tokens.push({ type: 'unit', unit: lookupUnit(name), name })
-        i += unitMatch.length
+        push({ type: 'unit', unit: lookupUnit(name), name }, unitMatch.length)
         continue
       }
       const word = matchAt(WORD_RE, input, i)
       if (word) {
-        tokens.push({ type: 'word', text: word[0] })
-        i += word[0].length
+        push({ type: 'word', text: word[0] }, word[0].length)
         continue
       }
     }
@@ -123,12 +134,12 @@ export const tokenize = (input) => {
     const alias = OPERATOR_ALIASES[ch]
     const op = alias ?? OPERATORS.find((o) => input.startsWith(o, i))
     if (op) {
-      tokens.push({ type: 'op', text: op })
-      i += alias ? 1 : op.length
+      push({ type: 'op', text: op }, alias ? 1 : op.length)
       continue
     }
 
-    throw new LexError(`Unexpected character "${ch}"`)
+    if (!lenient) throw new LexError(`Unexpected character "${ch}"`)
+    push({ type: 'other', text: ch }, 1)
   }
   return tokens
 }
