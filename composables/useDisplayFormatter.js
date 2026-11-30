@@ -2,88 +2,59 @@
 // This is a pure presentation layer: it transforms the display string the user sees
 // without affecting internal calculator logic or stored values.
 
+import { D } from './calculator/decimal'
+
+// Thousands and decimal separators for each number format preference
+const SEPARATORS = {
+  comma_dot: { group: ',', decimal: '.' }, // 1,000.00
+  dot_comma: { group: '.', decimal: ',' }, // 1.000,00
+  space_comma: { group: '\u00A0', decimal: ',' }, // 1 000,00 (non-breaking space)
+}
+
 /**
- * Format a numeric string according to number format preference.
+ * Format a numeric string ("-1234567.891", "1.5e+25") with the separators of
+ * the number format preference: "-1,234,567.891", "1.234.567,891".
+ * Scientific notation keeps its digits as they are, apart from the decimal mark.
  * @param {string} numStr - The numeric part (e.g. "1234.56")
  * @param {string} numberFormat - 'comma_dot' | 'dot_comma' | 'space_comma'
  * @returns {string}
  */
 const formatNumberString = (numStr, numberFormat) => {
-  if (!numStr || numberFormat === 'comma_dot') return numStr
-
-  // Parse the number string into integer and decimal parts
-  const dotIdx = numStr.indexOf('.')
-  const intPart = dotIdx >= 0 ? numStr.slice(0, dotIdx) : numStr
-  const decPart = dotIdx >= 0 ? numStr.slice(dotIdx + 1) : ''
-
-  // Replace thousands separator and decimal separator
-  if (numberFormat === 'dot_comma') {
-    const withThousands = intPart.replace(/,/g, '.')
-    return decPart ? `${withThousands},${decPart}` : withThousands
-  }
-  if (numberFormat === 'space_comma') {
-    const withThousands = intPart.replace(/,/g, '\u00A0') // non-breaking space
-    return decPart ? `${withThousands},${decPart}` : withThousands
-  }
-  return numStr
+  if (!numStr) return numStr
+  const { group, decimal } = SEPARATORS[numberFormat] ?? SEPARATORS.comma_dot
+  if (/e/i.test(numStr)) return numStr.replace('.', decimal)
+  const sign = numStr.startsWith('-') ? '-' : ''
+  const [intPart, decPart] = numStr.slice(sign.length).split('.')
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, group)
+  return `${sign}${grouped}${decPart ? decimal + decPart : ''}`
 }
 
-/**
- * Truncate a number to a given number of decimal places (toward zero).
- * @param {number} num
- * @param {number} places
- * @returns {number}
- */
-const truncateToDecimals = (num, places) => {
-  const factor = Math.pow(10, places)
-  return Math.trunc(num * factor) / factor
-}
+// Decimal → plain digits without trailing zeros; scientific notation if huge
+const plainString = (d) => (d.abs().gte('1e21') ? d.toString() : d.toFixed())
 
 /**
- * Truncate a number to a given number of significant figures (toward zero).
- * @param {number} num
- * @param {number} sigFigs
- * @returns {number}
- */
-const truncateToSigFigs = (num, sigFigs) => {
-  if (num === 0) return 0
-  const d = Math.ceil(Math.log10(Math.abs(num)))
-  const places = sigFigs - d
-  const factor = Math.pow(10, places)
-  return Math.trunc(num * factor) / factor
-}
-
-/**
- * Apply precision to a raw numeric value.
+ * Apply precision to a numeric string, exactly (decimal arithmetic, so long
+ * integers and decimals keep their digits).
  * @param {string} numStr - The numeric string from formatResult
  * @param {object} prefs - { precisionMode, roundingMode, decimalPlaces, significantFigures }
  * @returns {string}
  */
 const applyPrecision = (numStr, prefs) => {
   const { precisionMode, roundingMode = 'round', decimalPlaces, significantFigures } = prefs
-  if (precisionMode === 'auto') return numStr
-
-  const num = parseFloat(numStr)
-  if (!isFinite(num)) return numStr
-
-  if (precisionMode === 'decimals') {
-    if (Number.isInteger(num)) return num.toString()
-    if (roundingMode === 'truncate') {
-      return truncateToDecimals(num, decimalPlaces)
-        .toString()
-        .replace(/\.?0+$/, '')
-    }
-    return num.toFixed(decimalPlaces).replace(/0+$/, '').replace(/\.$/, '')
+  if (precisionMode !== 'decimals' && precisionMode !== 'significant') return numStr
+  let d
+  try {
+    d = new D(numStr)
+  } catch {
+    return numStr
   }
-
-  if (precisionMode === 'significant') {
-    if (roundingMode === 'truncate') {
-      return truncateToSigFigs(num, significantFigures).toString()
-    }
-    return Number(num.toPrecision(significantFigures)).toString()
-  }
-
-  return numStr
+  if (!d.isFinite()) return numStr
+  const mode = roundingMode === 'truncate' ? D.ROUND_DOWN : D.ROUND_HALF_UP
+  const rounded =
+    precisionMode === 'decimals'
+      ? d.toDecimalPlaces(decimalPlaces, mode)
+      : d.toSignificantDigits(significantFigures, mode)
+  return plainString(rounded.isZero() ? new D(0) : rounded)
 }
 
 /**
@@ -163,7 +134,6 @@ const isSpecialFormat = (display) => {
   if (!display) return true
   if (display.startsWith('0x') || display.startsWith('0b') || display.startsWith('0o')) return true
   if (display.endsWith('%')) return true
-  if (/^[\d.]+e[+-]?\d+$/i.test(display)) return true // scientific notation
   return false
 }
 
@@ -232,7 +202,9 @@ export const formatDisplay = (display, value, prefs) => {
   // 5. Number with suffix (unit or currency): "1234.56 GBP", "25.4 cm"
   const numSuffixMatch = display.match(/^(-?[\d.]+(?:e[+-]?\d+)?)\s+(.+)$/)
   if (numSuffixMatch) {
-    const numPart = applyPrecision(numSuffixMatch[1], prefs)
+    const numPart = /e/i.test(numSuffixMatch[1])
+      ? numSuffixMatch[1]
+      : applyPrecision(numSuffixMatch[1], prefs)
     const suffix = numSuffixMatch[2]
     const formatted = formatNumberString(numPart, numberFormat)
     return `${formatted} ${suffix}`
@@ -245,7 +217,8 @@ export const formatDisplay = (display, value, prefs) => {
     display.trim() === String(display.trim()) &&
     /^-?[\d.]+(?:e[+-]?\d+)?$/.test(display.trim())
   ) {
-    const numPart = applyPrecision(display.trim(), prefs)
+    const trimmed = display.trim()
+    const numPart = /e/i.test(trimmed) ? trimmed : applyPrecision(trimmed, prefs)
     return formatNumberString(numPart, numberFormat)
   }
 
