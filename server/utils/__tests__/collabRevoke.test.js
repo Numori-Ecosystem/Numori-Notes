@@ -10,13 +10,13 @@ import { notifyCollabRevoke } from '../collabRevoke.js'
  */
 
 const ADMIN_URL = 'https://crdt.test'
-const ADMIN_SECRET = 'admin-credential-value-123456'
+const API_KEY = 'ncrdt_0123456789ab_api-key-value-for-tests'
 
 let fetchMock
 
 beforeEach(() => {
   process.env.CRDT_ADMIN_URL = ADMIN_URL
-  process.env.CRDT_ADMIN_SECRET = ADMIN_SECRET
+  process.env.CRDT_API_KEY = API_KEY
   delete process.env.CRDT_APP_ID
   fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 })
   vi.stubGlobal('fetch', fetchMock)
@@ -27,7 +27,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   delete process.env.CRDT_ADMIN_URL
-  delete process.env.CRDT_ADMIN_SECRET
+  delete process.env.CRDT_API_KEY
   delete process.env.CRDT_APP_ID
 })
 
@@ -69,7 +69,7 @@ describe('notifyCollabRevoke', () => {
 
   it('authenticates with the admin secret as a bearer token', async () => {
     await notifyCollabRevoke({ automergeUrl: 'doc123' })
-    expect(fetchMock.mock.calls[0][1].headers.authorization).toBe(`Bearer ${ADMIN_SECRET}`)
+    expect(fetchMock.mock.calls[0][1].headers.authorization).toBe(`Bearer ${API_KEY}`)
   })
 
   it('honours a custom app id', async () => {
@@ -112,7 +112,7 @@ describe('notifyCollabRevoke', () => {
 
   it('skips the call when the sync service is not configured', async () => {
     delete process.env.CRDT_ADMIN_URL
-    delete process.env.CRDT_ADMIN_SECRET
+    delete process.env.CRDT_API_KEY
     await expect(notifyCollabRevoke({ automergeUrl: 'doc123' })).resolves.toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
   })

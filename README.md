@@ -639,13 +639,13 @@ flowchart LR
 
 ### Security model
 
-- **Connection auth** — every WebSocket connection must present a valid, unexpired capability token (a JWT signed by the API with the shared `JWT_SECRET`, `purpose: 'collab'`). Tokens are minted per share; guests only receive one when the share allows guest access.
+- **Connection auth** — every WebSocket connection must present a valid, unexpired capability token (a JWT signed by the API with `CRDT_SIGNING_KEY`, `purpose: 'collab'`; this key is separate from `JWT_SECRET`, which signs login sessions). Tokens are minted per share; guests only receive one when the share allows guest access.
 - **Room access** — the sync service asks this app (`POST /api/collab/authorize`) whether an identity may join a document: once when the peer connects, and again whenever it reaches for a document its token did not name. Decisions come from live `shared_notes` / `share_members` state, so a deleted share, an expired link or a revoked member stops syncing without waiting for token expiry. With no authorization endpoint configured, access falls back to the capability model — Automerge document IDs are unguessable 128-bit identifiers revealed only through a share link, so knowing one is the capability to use it.
-- **Revocation** — peers already connected keep their socket until it is closed, so share changes also call the sync service's admin revoke endpoint (see [Revoking access](#revoking-access)).
+- **Revocation** — peers already connected keep their socket until it is closed, so share changes also call the sync service's revoke endpoint (see [Revoking access](#revoking-access)).
 
 ### Running it
 
-The sync service lives in its own repository, [numori-crdt](../numori-crdt). Register this app there as `notes` with the same `JWT_SECRET` this API signs with, so it can verify the capability tokens this API mints.
+The sync service lives in its own repository, [numori-crdt](../numori-crdt). In its admin UI (`/_admin/ui`), create an app with id `notes` from the preset **Numori app with webhook authorization**, with the webhook URL `https://<this app>/api/collab/authorize`. The app's **Integration** tab then shows this app's environment block — `NUXT_PUBLIC_COLLAB_WS_URL`, `CRDT_SIGNING_KEY`, `CRDT_ADMIN_URL`, `CRDT_API_KEY`, `CRDT_APP_ID` and `CRDT_WEBHOOK_SECRET` — ready to paste.
 
 ```bash
 # 1. Start Postgres for this app's API
@@ -686,18 +686,18 @@ It is called twice over a session's life, distinguished by a `check` field: once
 Requests are HMAC-signed over `timestamp.body`; unsigned, mis-signed or stale requests get a `401`, and the endpoint refuses everything unless `CRDT_WEBHOOK_SECRET` is set:
 
 ```bash
-CRDT_WEBHOOK_SECRET=…    # same value as the app's webhookSecretEnv in numori-crdt
+CRDT_WEBHOOK_SECRET=…    # the "notes" app's webhook secret in numori-crdt
 ```
 
 A database failure answers `500` rather than `{ allow: false }`, so an outage is never mistaken for a denial — the sync service's own policy (fail closed by default) then decides. The logic lives in `server/utils/collabAuthorize.js`.
 
 ### Revoking access
 
-Authorization is re-checked on reconnect, but a peer already connected keeps its socket. So when a share changes — a member kicked, a share deleted, access switched to private — those peers have to be disconnected explicitly. `server/utils/collabRevoke.js` does that through the sync service's admin API, which needs two server-side variables:
+Authorization is re-checked on reconnect, but a peer already connected keeps its socket. So when a share changes — a member kicked, a share deleted, access switched to private — those peers have to be disconnected explicitly. `server/utils/collabRevoke.js` does that through the sync service's server API, which needs two server-side variables:
 
 ```bash
 CRDT_ADMIN_URL=https://crdt.numori.app     # base url of the sync service
-CRDT_ADMIN_SECRET=…                        # its CRDT_ADMIN_SECRET
+CRDT_API_KEY=ncrdt_…                       # an API key of the "notes" app (its Keys tab)
 ```
 
 Without them the app still works and shares still change; connected peers just keep their access until their token expires. The call is best-effort and bounded by a 2s timeout, so a slow or unreachable sync service can never fail or stall the request that changed the share. A missed kick is not an authorization hole, because the service re-runs authorization whenever a peer reconnects.

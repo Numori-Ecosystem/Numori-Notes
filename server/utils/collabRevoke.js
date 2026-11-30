@@ -5,7 +5,7 @@ import { toDocumentId } from './collabToken.js'
  *
  * A capability token stays valid until it expires, so when a share's access
  * changes the peers already connected have to be kicked explicitly. The sync
- * service exposes an authenticated admin endpoint for exactly this, and re-runs
+ * service exposes an authenticated server API for exactly this, and re-runs
  * authorization on any reconnect — so a booted peer cannot simply come back.
  *
  * Targeting (all optional; omit all to boot everyone in the room):
@@ -14,9 +14,10 @@ import { toDocumentId } from './collabToken.js'
  *   kind   — a whole kind ('guest' | 'user')
  *
  * Configure with:
- *   CRDT_ADMIN_URL      base url of the sync service, e.g. https://crdt.numori.app
- *   CRDT_ADMIN_SECRET   its CRDT_ADMIN_SECRET (or the app's own adminSecret)
- *   CRDT_APP_ID         app id registered there (defaults to "notes")
+ *   CRDT_ADMIN_URL   base url of the sync service, e.g. https://crdt.numori.app
+ *   CRDT_API_KEY     an API key of this app, created in the numori-crdt admin UI
+ *                    (ncrdt_…). It only works for this app.
+ *   CRDT_APP_ID      app id registered there (defaults to "notes")
  *
  * Best-effort by design: this runs inside the request that changed the share, so
  * a slow or unreachable sync service must not fail that request or hold it open.
@@ -32,7 +33,7 @@ let warnedMissingConfig = false
 
 function revokeConfig() {
   const baseUrl = process.env.CRDT_ADMIN_URL?.trim().replace(/\/+$/, '') || ''
-  const secret = process.env.CRDT_ADMIN_SECRET?.trim() || ''
+  const secret = process.env.CRDT_API_KEY?.trim() || ''
   const appId = process.env.CRDT_APP_ID?.trim() || 'notes'
   return { baseUrl, secret, appId }
 }
@@ -52,7 +53,7 @@ export async function notifyCollabRevoke({ automergeUrl, userId = null, sid = nu
     if (!warnedMissingConfig) {
       warnedMissingConfig = true
       console.warn(
-        '[collab] CRDT_ADMIN_URL / CRDT_ADMIN_SECRET are not configured — ' +
+        '[collab] CRDT_ADMIN_URL / CRDT_API_KEY are not configured — ' +
           'access changes will not disconnect connected peers until their tokens expire.',
       )
     }

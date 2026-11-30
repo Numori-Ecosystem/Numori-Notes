@@ -5,6 +5,22 @@ Notable changes to Numori Notes. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **Collaboration tokens have their own signing key.** They were signed with
+  `JWT_SECRET`, the key that also signs login sessions, so the sync service
+  (numori-crdt) held a key that could forge a login. They are now signed with
+  `CRDT_SIGNING_KEY`, the "notes" app's signing key in numori-crdt, which can
+  only open sync connections and can be rotated there without signing anyone
+  out. **Set `CRDT_SIGNING_KEY` before upgrading**; without it collaborative
+  shares cannot be opened.
+
+### Changed
+
+- Disconnecting peers when a share's access changes now authenticates with a
+  per-app API key, `CRDT_API_KEY`, created in the numori-crdt admin UI.
+  `CRDT_ADMIN_SECRET` is no longer read.
+
 ## [0.27.0] - 2026-11-30
 
 ### Added

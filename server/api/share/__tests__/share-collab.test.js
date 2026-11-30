@@ -30,7 +30,8 @@ const findInsertCall = () =>
   mockQuery.mock.calls.find((c) => typeof c[0] === 'string' && c[0].includes('INSERT'))
 
 beforeAll(() => {
-  process.env.JWT_SECRET = 'test-collab-secret'
+  process.env.JWT_SECRET = 'test-session-secret'
+  process.env.CRDT_SIGNING_KEY = 'test-collab-signing-key'
 })
 
 beforeEach(() => {
