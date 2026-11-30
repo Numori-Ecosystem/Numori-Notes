@@ -61,6 +61,12 @@ npm run dev                 # http://localhost:3000
 | `npm run test`           | Run all tests once (vitest)                     |
 | `npm run test:watch`     | Run tests in watch mode                         |
 
+To release a new version, run `npm version minor` (or `patch`). It updates
+`package.json` and, through `scripts/native-version.mjs`, the Android
+`versionName`/`versionCode` and iOS `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`
+(build number = major × 10000 + minor × 100 + patch). The native build scripts
+run the same sync, and `node scripts/native-version.mjs --check` reports drift.
+
 ## Project structure
 
 ```
