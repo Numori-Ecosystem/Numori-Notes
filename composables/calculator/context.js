@@ -6,20 +6,23 @@
 //   variables       name → value (see values.js). Looked up case-insensitively.
 //   previousResult  value of the last line with a result ("prev")
 //   rates           exchange rates relative to 1 USD
+//   defaultCurrency currency of plain numbers converted to a currency ("100 in EUR")
 //   css             CSS unit sizes in px; a note can redefine em/rem
 //   ppi             pixels per inch for length ↔ px conversions
 //   now             the instant "now", "today", etc. refer to
 import { DEFAULT_CSS, FALLBACK_RATES } from './constants'
+import { D, toDecimal } from './decimal'
 
 /**
- * @param {{ rates?: Record<string, number>, now?: Date }} [options]
+ * @param {{ rates?: Record<string, number>, defaultCurrency?: string, now?: Date }} [options]
  */
 export const createContext = (options = {}) => ({
   variables: new Map(),
   previousResult: null,
   rates: options.rates ?? FALLBACK_RATES,
-  css: { ...DEFAULT_CSS },
-  ppi: 96,
+  defaultCurrency: options.defaultCurrency ?? 'USD',
+  css: Object.fromEntries(Object.entries(DEFAULT_CSS).map(([k, v]) => [k, toDecimal(v)])),
+  ppi: new D(96),
   now: options.now ?? new Date(),
 })
 

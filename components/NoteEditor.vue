@@ -467,7 +467,7 @@ watch(() => props.localePreferences, () => {
   }
 }, { deep: true })
 
-watch(() => props.localePreferences?.showResultsInCodeBlocks, () => {
+watch(() => [props.localePreferences?.showResultsInCodeBlocks, props.localePreferences?.currency], () => {
   updateLines(localContent.value)
   updateInlineDecorations()
 })
@@ -671,6 +671,7 @@ const updateLines = (text) => {
   const lines = text.split('\n')
   rawLines.value = evaluateLines(lines, {
     showResultsInCodeBlocks: props.localePreferences?.showResultsInCodeBlocks ?? false,
+    defaultCurrency: props.localePreferences?.currency,
   })
   reformatDisplay()
 }

@@ -30,6 +30,13 @@
           </template>
         </UiListMenuItem>
       </UiListMenu>
+      <UiListMenu label="Currency" preset="settings" class="mt-5">
+        <UiListMenuItem icon="mdi:cash-multiple" :select-ref="selectCurrency">
+          Default Currency
+          <template #suffix><UiSelect ref="selectCurrency" :model-value="preferences.currency" searchable :options="currencyOptions" @update:model-value="preferences.currency = $event; onSettingChange()" /></template>
+        </UiListMenuItem>
+        <p class="px-4 pb-3 text-xs text-gray-400 dark:text-gray-500">Numbers without a currency are read as this one when converted, e.g. "100 in EUR"</p>
+      </UiListMenu>
       <UiListMenu label="Units" preset="settings" class="mt-5">
         <UiListMenuItem icon="mdi:cup-water" :select-ref="selectVolume">
           Volume
@@ -78,6 +85,7 @@ const props = defineProps({
 })
 
 const selectLocale = ref(null)
+const selectCurrency = ref(null)
 const selectVolume = ref(null)
 const selectFuelEconomy = ref(null)
 const selectDistance = ref(null)
@@ -108,6 +116,31 @@ const selectPreset = (name) => {
   props.save()
 }
 
+// Every currency with an exchange rate, labelled with its name where the
+// platform knows it ("EUR — Euro")
+const { exchangeRates } = useCalculator()
+const currencyName = (() => {
+  try {
+    const names = new Intl.DisplayNames(['en'], { type: 'currency' })
+    return (code) => {
+      try {
+        return names.of(code)
+      } catch {
+        return null
+      }
+    }
+  } catch {
+    return () => null
+  }
+})()
+const currencyOptions = computed(() =>
+  Object.keys(exchangeRates.value)
+    .sort()
+    .map((code) => {
+      const name = currencyName(code)
+      return { value: code, label: name && name !== code ? `${code} — ${name}` : code }
+    }),
+)
 const volumeOptions = [
   { value: 'litre', label: 'Litres' },
   { value: 'us_gallon', label: 'US Gallons' },

@@ -401,7 +401,10 @@ const localePrefs = useLocalePreferences()
 // formatted with the user's number/date preferences.
 const evaluateLinesForExport = (lines) => {
   const prefs = localePrefs.preferences
-  return evaluateLines(lines, { showResultsInCodeBlocks: prefs.showResultsInCodeBlocks ?? false }).map(
+  return evaluateLines(lines, {
+    showResultsInCodeBlocks: prefs.showResultsInCodeBlocks ?? false,
+    defaultCurrency: prefs.currency,
+  }).map(
     (line) => (line.result ? { ...line, result: formatDisplay(line.result, null, prefs) } : line),
   )
 }

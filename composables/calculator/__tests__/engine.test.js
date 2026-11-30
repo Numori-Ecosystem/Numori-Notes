@@ -2,7 +2,7 @@
  * Tests for the pure engine API and regression tests for bugs fixed when the
  * engine became a pure function with a safe expression parser.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll, afterAll } from 'vitest'
 import { evaluateLines } from '../engine'
 
 import { FALLBACK_RATES } from '../constants'
@@ -359,7 +359,7 @@ describe('parser: words are only operators between operands', () => {
   })
 
   it('a number before a unit name is always a quantity', () => {
-    expect(results(['years = 3', '2 years in days'])[1]).toBe('730 days')
+    expect(results(['years = 3', '2 years in months'])[1]).toBe('24 months')
   })
 })
 
@@ -400,5 +400,93 @@ describe('dates', () => {
 
   it('a plain number cannot be added to a date', () => {
     expect(result('today + 5', { now })).not.toMatch(/\//)
+  })
+})
+
+describe('default currency', () => {
+  const rates = { USD: 1, EUR: 0.5, GBP: 0.25 }
+
+  it('a plain number converted to a currency is in the default currency', () => {
+    expect(result('100 in EUR', { rates })).toBe('50 EUR')
+    expect(result('100 in EUR', { rates, defaultCurrency: 'GBP' })).toBe('200 EUR')
+    expect(result('100 in EUR', { rates, defaultCurrency: 'EUR' })).toBe('100 EUR')
+  })
+
+  it('applies to sums of plain numbers', () => {
+    expect(results(['60', '40', 'sum in USD'], { rates, defaultCurrency: 'EUR' })[2]).toBe(
+      '200 USD',
+    )
+  })
+
+  it('does not change amounts that already have a currency', () => {
+    expect(result('$100 in EUR', { rates, defaultCurrency: 'GBP' })).toBe('50 EUR')
+    expect(result('100 + $5', { rates, defaultCurrency: 'GBP' })).toBe('105 USD')
+  })
+})
+
+describe('months and years as durations', () => {
+  it('12 months are a year', () => {
+    expect(result('1 year in months')).toBe('12 months')
+    expect(result('18 months in years')).toBe('1.5 years')
+  })
+
+  it('use the Gregorian average lengths', () => {
+    expect(result('1 year in days')).toBe('365.2425 days')
+    expect(result('1 month in days')).toBe('30.436875 days')
+  })
+})
+
+describe('dates across daylight saving changes', () => {
+  // New York: clocks go forward on 8 Mar 2026 and back on 1 Nov 2026
+  let savedTz
+  beforeAll(() => {
+    savedTz = process.env.TZ
+    process.env.TZ = 'America/New_York'
+  })
+  afterAll(() => {
+    if (savedTz === undefined) delete process.env.TZ
+    else process.env.TZ = savedTz
+  })
+
+  const spring = () => new Date(2026, 2, 7, 10, 0)
+  const autumn = () => new Date(2026, 9, 31, 10, 0)
+
+  it('the time zone switch took effect', () => {
+    expect(new Date(2026, 2, 7).getTimezoneOffset()).toBe(300)
+    expect(new Date(2026, 2, 9).getTimezoneOffset()).toBe(240)
+  })
+
+  it('adding days keeps the clock time', () => {
+    expect(result('today + 2 days', { now: spring() })).toBe('3/9/2026, 12:00:00 AM')
+    expect(result('today + 1 week', { now: spring() })).toBe('3/14/2026, 12:00:00 AM')
+    expect(result('today + 2 days', { now: autumn() })).toBe('11/2/2026, 12:00:00 AM')
+    expect(result('now + 1 day', { now: spring() })).toBe('3/8/2026, 10:00:00 AM')
+  })
+
+  it('adding hours is elapsed time', () => {
+    // 24 hours after 10:00 EST is 11:00 EDT
+    expect(result('now + 24 hours', { now: spring() })).toBe('3/8/2026, 11:00:00 AM')
+  })
+
+  it('differences between days count calendar days', () => {
+    expect(result('next week - today', { now: spring() })).toBe('1 week')
+    expect(result('next week - today', { now: autumn() })).toBe('1 week')
+    expect(result('today + 3 days - today', { now: spring() })).toBe('3 days')
+  })
+})
+
+describe('unit names match the amount', () => {
+  it('plural or singular as needed', () => {
+    expect(result('1 day * 3')).toBe('3 days')
+    expect(result('today - tomorrow')).toBe('-1 day')
+    expect(results(['3 days', '1 day', 'sum'])[2]).toBe('4 days')
+    expect(result('2 miles - 1')).toBe('1 mile')
+    expect(result('1 foot * 2')).toBe('2 feet')
+    expect(result('2 square feet / 2')).toBe('1 square foot')
+  })
+
+  it('abbreviations stay as written', () => {
+    expect(result('1 km * 3')).toBe('3 km')
+    expect(result('1 h * 2')).toBe('2 h')
   })
 })

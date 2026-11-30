@@ -206,3 +206,42 @@ export const addCalendarMonths = (ms, months) => {
   date.setDate(Math.min(day, lastDay))
   return date.getTime()
 }
+
+const DAY_MS = 86_400_000
+
+/**
+ * Add calendar days in local time: "today + 1 day" is tomorrow at the same
+ * clock time, even across a daylight saving change (when that day has 23 or
+ * 25 hours). A fractional part is added as elapsed time.
+ */
+export const addCalendarDays = (ms, days) => {
+  const whole = Math.trunc(days)
+  const date = new Date(ms)
+  date.setDate(date.getDate() + whole)
+  return date.getTime() + (days - whole) * DAY_MS
+}
+
+// Local wall-clock reading of an instant, as if it were UTC. Subtracting two
+// of these ignores daylight saving changes between them.
+const wallClockMs = (ms) => {
+  const d = new Date(ms)
+  return Date.UTC(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate(),
+    d.getHours(),
+    d.getMinutes(),
+    d.getSeconds(),
+    d.getMilliseconds(),
+  )
+}
+
+/**
+ * Time from `b` to `a` in seconds. Whole calendar days are counted as days
+ * ("next week - today" is 7 days even if a daylight saving change makes it
+ * 167 hours); anything else is elapsed time ("now - (now - 2 hours)").
+ */
+export const secondsBetween = (a, b) => {
+  const wall = wallClockMs(a) - wallClockMs(b)
+  return wall % DAY_MS === 0 ? wall / 1000 : (a - b) / 1000
+}

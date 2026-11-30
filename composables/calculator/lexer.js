@@ -1,13 +1,14 @@
 // Tokenizer for note expressions. One pass per line.
 //
 // Token types:
-//   num   { value, scaled }   42, 3.5, 1e-5, 0xFF, 0b101, 0o17, 1,000, 1 000, 1_000,
+//   num   { value, scaled }   value is an exact Decimal: 42, 3.5, 1e-5, 0xFF, 0b101, 0o17, 1,000, 1 000, 1_000,
 //                             with an optional scale merged in: 2k, 1.5M, 3 million
 //   unit  { unit, name }      km, miles per gallon, sq ft, l/100km, °, MB (longest match)
 //   sym   { code }            $, €, R$, NZ$ (currency symbols)
 //   word  { text }            identifiers and keywords: x, sum, in, plus, sqrt, eur
 //   op    { text }            + - * / ^ ** % ( ) & | << >> >>> ~
 import { CURRENCY_SYMBOLS, currencyMap } from './constants'
+import { D } from './decimal'
 import { lookupUnit, unitNames } from './units'
 
 export class LexError extends Error {
@@ -57,14 +58,8 @@ const OPERATOR_ALIASES = { '×': '*', '÷': '/', '−': '-' }
 
 const MAX_LENGTH = 10_000
 
-const parseNumber = (raw) => {
-  const text = raw.replace(/[_, ]/g, '')
-  const prefix = text.slice(0, 2).toLowerCase()
-  if (prefix === '0x') return parseInt(text.slice(2), 16)
-  if (prefix === '0b') return parseInt(text.slice(2), 2)
-  if (prefix === '0o') return parseInt(text.slice(2), 8)
-  return parseFloat(text)
-}
+// decimal.js reads 0x/0b/0o prefixes itself; "5." needs its dot removed
+const parseNumber = (raw) => new D(raw.replace(/[_, ]/g, '').replace(/\.$/, ''))
 
 const matchAt = (re, input, i) => {
   re.lastIndex = i
@@ -98,7 +93,7 @@ export const tokenize = (input) => {
       // A unit that starts with a scale letter ("5MB", "2 km") is a unit, not a scale.
       const scale = matchAt(SCALE_LETTER_RE, input, i) ?? matchAt(SCALE_WORD_RE, input, i)
       if (scale) {
-        value *= SCALE[scale[1]] ?? SCALE[scale[1].toLowerCase()]
+        value = value.mul(SCALE[scale[1]] ?? SCALE[scale[1].toLowerCase()])
         scaled = true
         i += scale[0].length
       }

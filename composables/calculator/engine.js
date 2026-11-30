@@ -12,6 +12,7 @@ import { evaluate, isLiteral } from './evaluate'
 import { extractTrailingNumber } from './extract'
 import { tokenize } from './lexer'
 import { parse } from './parser'
+import { D } from './decimal'
 import { date, displayValue, isFiniteValue, money, num, ValueError } from './values'
 
 // A line that is only digits and operators. If it fails to evaluate (e.g.
@@ -143,9 +144,8 @@ const evaluateLine = (line, env, ctx) => {
     const extracted = extractTrailingNumber(input, ctx.rates)
     if (extracted) {
       line.type = 'label'
-      const value = extracted.currency
-        ? money(extracted.value, extracted.currency)
-        : num(extracted.value)
+      const amount = new D(extracted.value)
+      const value = extracted.currency ? money(amount, extracted.currency) : num(amount)
       applyResult({ value }, true)
     }
   }
@@ -160,6 +160,8 @@ const evaluateLine = (line, env, ctx) => {
  * @param {boolean} [options.showResultsInCodeBlocks] evaluate lines inside ``` fences too
  * @param {Record<string, number>} [options.rates] exchange rates relative to 1 USD
  *   (default: built-in fallback rates)
+ * @param {string} [options.defaultCurrency] currency of plain numbers converted to a
+ *   currency, e.g. "100 in EUR" (default: USD)
  * @param {Date} [options.now] what "now", "today", etc. mean (default: current time)
  * @returns {{ input: string, result: string | null, error: null, type: string,
  *   hideResult?: boolean, liveTime?: boolean, iana?: string | null,

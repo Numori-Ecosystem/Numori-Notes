@@ -1,4 +1,4 @@
-// Typed values produced by the evaluator.
+// Typed values produced by the evaluator. Amounts (v) are Decimals.
 //
 //   { k: 'num',   v }            plain number (optional `display`, e.g. "0xFF")
 //   { k: 'pct',   v }            percentage: v = 5 means 5%
@@ -7,6 +7,7 @@
 //   { k: 'date',  ms }           point in time (optional `display`, `live`, `iana`)
 import { formatResult } from './math'
 import { formatDateTime } from './datetime'
+import { lookupUnit } from './units'
 
 export class ValueError extends Error {
   constructor(message) {
@@ -36,9 +37,29 @@ export const displayValue = (value) => {
   if (amount === null) return null
   if (value.k === 'pct') return `${amount}%`
   if (value.k === 'money') return `${amount} ${value.cur}`
-  if (value.k === 'qty') return `${amount} ${value.name}`
+  if (value.k === 'qty') return `${amount} ${unitName(value.name, value.u, value.v)}`
   return amount
 }
 
+/**
+ * The unit name as written, in the singular or plural the amount needs:
+ * "1 day", "3 days", "-1 day". Only names the registry knows in both forms
+ * change, so abbreviations like "km" or "h" stay as they are.
+ */
+const unitName = (name, unit, amount) => {
+  const one = amount.abs().eq(1)
+  const lower = name.toLowerCase()
+  // feet/foot is the only irregular plural among the unit names ("square feet")
+  const candidates = one
+    ? [lower.replace(/feet$/, 'foot'), lower.replace(/es$/, ''), lower.replace(/s$/, '')]
+    : [lower.replace(/foot$/, 'feet'), `${lower}s`, `${lower}es`]
+  for (const candidate of candidates) {
+    if (!candidate || candidate === lower) continue
+    const other = lookupUnit(candidate)
+    if (other && other.cat === unit.cat && other.si.eq(unit.si)) return candidate
+  }
+  return name
+}
+
 export const isFiniteValue = (value) =>
-  value.k === 'date' ? Number.isFinite(value.ms) : Number.isFinite(value.v)
+  value.k === 'date' ? Number.isFinite(value.ms) : value.v.isFinite()

@@ -5,6 +5,7 @@
 // A angle, K temperature. Dimensions let units combine: length × length is an
 // area, length ÷ time a speed, distance ÷ fuel economy a volume.
 import { unitConversions } from './constants'
+import { D, ONE, toDecimal } from './decimal'
 
 export class UnitError extends Error {
   constructor(message) {
@@ -29,10 +30,10 @@ const CATEGORY_DIMS = {
 }
 
 // Table factor → SI factor. Volume tables are in litres, fuel economy in km/l.
-const SI_SCALE = { volume: 0.001, fueleconomy: 1e6 }
+const SI_SCALE = { volume: new D('0.001'), fueleconomy: new D(1e6) }
 
 // litres per 100 km is volume ÷ length: the reciprocal of km per litre.
-const L_PER_100KM = { dims: { L: 2 }, si: 0.001 / 100000 }
+const L_PER_100KM = { dims: { L: 2 }, si: new D('1e-8') }
 
 // "k" is the thousands scale ("5k"), not kelvin; write "kelvin" for that.
 const EXCLUDED = new Set(['temperature:k'])
@@ -73,11 +74,11 @@ for (const [category, table] of Object.entries(unitConversions)) {
     if (EXCLUDED.has(`${category}:${name}`)) continue
     const caseSensitive = category === 'data' && /[A-Z]/.test(name)
     if (category === 'temperature') {
-      register(name, { cat: 'temperature', si: 1, dims: CATEGORY_DIMS.temperature, temp: factor })
+      register(name, { cat: 'temperature', si: ONE, dims: CATEGORY_DIMS.temperature, temp: factor })
     } else if (category === 'fueleconomy' && factor === -1) {
       register(name, { cat: 'fueleconomy', ...L_PER_100KM })
     } else {
-      const si = factor * (SI_SCALE[category] ?? 1)
+      const si = toDecimal(factor).mul(SI_SCALE[category] ?? ONE)
       register(name, { cat: category, si, dims: CATEGORY_DIMS[category] }, caseSensitive)
     }
   }
@@ -85,11 +86,12 @@ for (const [category, table] of Object.entries(unitConversions)) {
 
 // "sq <length>", "square <length>", "cu <length>", "cubic <length>" for every length unit
 for (const [name, factor] of Object.entries(unitConversions.length)) {
+  const meters = toDecimal(factor)
   for (const prefix of ['sq', 'square']) {
-    register(`${prefix} ${name}`, { cat: 'area', si: factor ** 2, dims: CATEGORY_DIMS.area })
+    register(`${prefix} ${name}`, { cat: 'area', si: meters.pow(2), dims: CATEGORY_DIMS.area })
   }
   for (const prefix of ['cu', 'cubic']) {
-    register(`${prefix} ${name}`, { cat: 'volume', si: factor ** 3, dims: CATEGORY_DIMS.volume })
+    register(`${prefix} ${name}`, { cat: 'volume', si: meters.pow(3), dims: CATEGORY_DIMS.volume })
   }
 }
 
@@ -105,7 +107,7 @@ export const lookupUnit = (name) => {
   return byExact.get(normalized) ?? byLower.get(normalized.toLowerCase()) ?? null
 }
 
-/** SI factor of a unit; a note can redefine em/rem (see context.js). */
+/** SI factor of a unit (a Decimal); a note can redefine em/rem (see context.js). */
 export const unitSi = (unit, ctx) =>
   unit.cat === 'css' && ctx?.css[unit.key.toLowerCase()] !== undefined
     ? ctx.css[unit.key.toLowerCase()]
@@ -114,14 +116,14 @@ export const unitSi = (unit, ctx) =>
 // ---- Conversion ----
 
 const toCelsius = (v, scale) =>
-  scale === 'C' ? v : scale === 'F' ? ((v - 32) * 5) / 9 : v - 273.15
+  scale === 'C' ? v : scale === 'F' ? v.minus(32).mul(5).div(9) : v.minus('273.15')
 const fromCelsius = (c, scale) =>
-  scale === 'C' ? c : scale === 'F' ? (c * 9) / 5 + 32 : c + 273.15
+  scale === 'C' ? c : scale === 'F' ? c.mul(9).div(5).plus(32) : c.plus('273.15')
 
-const PX_PER_INCH_METERS = 0.0254
+const INCH = new D('0.0254')
 
 /**
- * Convert an amount from one unit to another. Throws UnitError if the units
+ * Convert an amount (a Decimal) from one unit to another. Throws UnitError if the units
  * measure different things.
  */
 export const convertAmount = (value, from, to, ctx) => {
@@ -134,20 +136,20 @@ export const convertAmount = (value, from, to, ctx) => {
   const toSi = unitSi(to, ctx)
 
   if (from.cat === to.cat || (isAreaLike(from) && isAreaLike(to))) {
-    if (sameDims(from.dims, to.dims)) return (value * fromSi) / toSi
+    if (sameDims(from.dims, to.dims)) return value.mul(fromSi).div(toSi)
     // km per litre ↔ litres per 100 km
     if (from.cat === 'fueleconomy' && reciprocalDims(from.dims, to.dims)) {
-      return 1 / (value * fromSi) / toSi
+      return ONE.div(value.mul(fromSi)).div(toSi)
     }
   }
 
   // Length ↔ CSS pixels, through pixels per inch
-  const ppi = ctx?.ppi ?? 96
+  const ppi = ctx?.ppi ?? new D(96)
   if (from.cat === 'length' && to.cat === 'css') {
-    return ((value * fromSi) / PX_PER_INCH_METERS) * (ppi / toSi)
+    return value.mul(fromSi).div(INCH).mul(ppi).div(toSi)
   }
   if (from.cat === 'css' && to.cat === 'length') {
-    return (((value * fromSi) / ppi) * PX_PER_INCH_METERS) / toSi
+    return value.mul(fromSi).div(ppi).mul(INCH).div(toSi)
   }
 
   throw new UnitError(`Cannot convert ${from.key} to ${to.key}`)
@@ -178,7 +180,8 @@ const PREFERRED = {
   per100: ['l/100km'],
 }
 
-const close = (a, b) => Math.abs(a - b) <= 1e-5 * Math.max(Math.abs(a), Math.abs(b))
+// Factors are exact decimals, so a match only needs to absorb rounding in the last digits
+const close = (a, b) => a.minus(b).abs().lte(D.max(a.abs(), b.abs()).mul('1e-30'))
 
 /**
  * The unit for a combination of units with the given dimensions and SI factor.
@@ -195,6 +198,6 @@ export const derivedUnit = (dims, si, hint = {}) => {
   if (!cat || cat === 'temperature') return null
   const candidates = PREFERRED[cat].map(lookupUnit)
   const match = candidates.find((u) => close(u.si, si))
-  if (match) return { unit: match, scale: 1 }
-  return { unit: candidates[0], scale: si / candidates[0].si }
+  if (match) return { unit: match, scale: ONE }
+  return { unit: candidates[0], scale: si.div(candidates[0].si) }
 }

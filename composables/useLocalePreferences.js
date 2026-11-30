@@ -7,6 +7,7 @@ import db from '~/db.js'
 // Global presets — sensible defaults per country/region
 export const LOCALE_PRESETS = {
   UK: {
+    currency: 'GBP',
     volume: 'uk_gallon',
     fuelEconomy: 'mpg_uk',
     distance: 'miles',
@@ -16,6 +17,7 @@ export const LOCALE_PRESETS = {
     timeFormat: '24h',
   },
   US: {
+    currency: 'USD',
     volume: 'us_gallon',
     fuelEconomy: 'mpg',
     distance: 'miles',
@@ -25,6 +27,7 @@ export const LOCALE_PRESETS = {
     timeFormat: '12h',
   },
   ES: {
+    currency: 'EUR',
     volume: 'litre',
     fuelEconomy: 'l/100km',
     distance: 'km',
@@ -34,6 +37,7 @@ export const LOCALE_PRESETS = {
     timeFormat: '24h',
   },
   FR: {
+    currency: 'EUR',
     volume: 'litre',
     fuelEconomy: 'l/100km',
     distance: 'km',
@@ -43,6 +47,7 @@ export const LOCALE_PRESETS = {
     timeFormat: '24h',
   },
   DE: {
+    currency: 'EUR',
     volume: 'litre',
     fuelEconomy: 'l/100km',
     distance: 'km',
@@ -52,6 +57,7 @@ export const LOCALE_PRESETS = {
     timeFormat: '24h',
   },
   JP: {
+    currency: 'JPY',
     volume: 'litre',
     fuelEconomy: 'kpl',
     distance: 'km',
@@ -65,6 +71,7 @@ export const LOCALE_PRESETS = {
 // Default preferences (UK)
 const DEFAULT_PREFERENCES = {
   // Locale
+  currency: 'GBP', // plain numbers converted to a currency ("100 in EUR") are in this one
   volume: 'uk_gallon',
   fuelEconomy: 'mpg_uk',
   distance: 'miles',
@@ -112,6 +119,16 @@ const DEFAULT_PREFERENCES = {
   windowControlPosition: 'left',
 }
 
+// Preferences saved before the currency setting existed get the currency of
+// the regional preset they match, so a US user isn't switched to pounds.
+export const withCurrency = (saved) => {
+  if (saved.currency) return saved
+  const preset = Object.values(LOCALE_PRESETS).find((p) =>
+    Object.entries(p).every(([key, value]) => key === 'currency' || saved[key] === value),
+  )
+  return { ...saved, currency: preset?.currency ?? DEFAULT_PREFERENCES.currency }
+}
+
 export const useLocalePreferences = () => {
   // Start with defaults; async load from Dexie will merge on top
   const preferences = reactive({ ...DEFAULT_PREFERENCES })
@@ -125,7 +142,7 @@ export const useLocalePreferences = () => {
         if (row?.value) {
           try {
             const parsed = typeof row.value === 'string' ? JSON.parse(row.value) : row.value
-            Object.assign(preferences, parsed)
+            Object.assign(preferences, withCurrency(parsed))
           } catch {
             /* use defaults */
           }

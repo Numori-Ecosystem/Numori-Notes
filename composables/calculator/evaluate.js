@@ -4,9 +4,12 @@
 // operation, so "5 km + 500 m", "€10 + $5", "100 + 20%" and "today + 3 days"
 // need no special cases. Anything without a sensible meaning ("5 km + $3",
 // "€5 × €5") is an error, and the line gets no result.
+//
+// Amounts are Decimals (decimal.js), so decimal input is exact.
 import { getVariable } from './context'
 import { convertCurrency } from './currency'
-import { addCalendarMonths, getDateFromKeyword } from './datetime'
+import { addCalendarDays, addCalendarMonths, getDateFromKeyword, secondsBetween } from './datetime'
+import { D, HUNDRED, ONE, ZERO } from './decimal'
 import { AMOUNT_FUNCTIONS, CONSTANT_VALUES, NUMBER_FUNCTIONS, TRIG_FUNCTIONS } from './math'
 import {
   combineDims,
@@ -27,6 +30,13 @@ const fail = (message) => {
 const RADIAN = lookupUnit('rad')
 const SECOND = lookupUnit('s')
 const DAY = lookupUnit('day')
+
+// 1 ± p%
+const percentFactor = (rel, p) => {
+  const fraction = p.div(HUNDRED)
+  if (rel === 'of') return fraction
+  return rel === 'on' ? ONE.plus(fraction) : ONE.minus(fraction)
+}
 
 /**
  * Evaluate a syntax tree.
@@ -119,8 +129,10 @@ class Evaluator {
 
   // "1 meter 20 cm" → in the smallest unit written: 120 cm
   compound(parts) {
-    const smallest = parts.reduce((a, b) => (unitSi(b.u, this.ctx) < unitSi(a.u, this.ctx) ? b : a))
-    const total = parts.reduce((sum, p) => sum + this.toUnit(p, smallest.u), 0)
+    const smallest = parts.reduce((a, b) =>
+      unitSi(b.u, this.ctx).lt(unitSi(a.u, this.ctx)) ? b : a,
+    )
+    const total = parts.reduce((sum, p) => sum.plus(this.toUnit(p, smallest.u)), ZERO)
     return qty(total, smallest.u, smallest.name)
   }
 
@@ -130,10 +142,10 @@ class Evaluator {
     if (op === '+') return value
     if (op === '~') {
       if (value.k !== 'num') fail('~ needs a plain number')
-      return num(~value.v)
+      return num(new D(~value.v.toNumber()))
     }
     if (value.k === 'date') fail('Cannot negate a date')
-    return withAmount(value, -value.v)
+    return withAmount(value, value.v.neg())
   }
 
   binary(op, a, b) {
@@ -148,7 +160,7 @@ class Evaluator {
         return this.divide(a, b)
       case 'mod':
         if (b.k !== 'num' || a.k === 'date') fail('mod needs a plain divisor')
-        return withAmount(a, a.v % b.v)
+        return withAmount(a, a.v.mod(b.v))
       case '^':
         return this.power(a, b)
       default:
@@ -156,44 +168,51 @@ class Evaluator {
     }
   }
 
+  // Bitwise operators work on 32-bit integers, as in JavaScript
   bitwise(op, a, b) {
     if (a.k !== 'num' || b.k !== 'num') fail(`${op} needs plain numbers`)
-    const x = a.v
-    const y = b.v
-    if (op === '|') return num(x | y)
-    if (op === '&') return num(x & y)
-    if (op === 'xor') return num(x ^ y)
-    if (op === '<<') return num(x << y)
-    if (op === '>>') return num(x >> y)
-    return num(x >>> y)
+    const x = a.v.toNumber()
+    const y = b.v.toNumber()
+    const ops = {
+      '|': () => x | y,
+      '&': () => x & y,
+      xor: () => x ^ y,
+      '<<': () => x << y,
+      '>>': () => x >> y,
+      '>>>': () => x >>> y,
+    }
+    return num(new D(ops[op]()))
   }
 
   // A percentage used as an ordinary number is its fraction: 5% → 0.05
   fraction(value) {
-    return value.k === 'pct' ? num(value.v / 100) : value
+    return value.k === 'pct' ? num(value.v.div(HUNDRED)) : value
   }
 
   add(a, b, sign) {
     if (a.k === 'date' || b.k === 'date') return this.addDate(a, b, sign)
+    const plusMinus = (x, y) => (sign > 0 ? x.plus(y) : x.minus(y))
 
     // "100 + 20%" → 120, "$50 - 10%" → $45
-    if (b.k === 'pct' && a.k !== 'pct') return withAmount(a, a.v * (1 + (sign * b.v) / 100))
-    if (a.k === 'pct' && b.k === 'pct') return pct(a.v + sign * b.v)
+    if (b.k === 'pct' && a.k !== 'pct') {
+      return withAmount(a, a.v.mul(plusMinus(ONE, b.v.div(HUNDRED))))
+    }
+    if (a.k === 'pct' && b.k === 'pct') return pct(plusMinus(a.v, b.v))
     a = this.fraction(a)
 
-    if (a.k === 'num' && b.k === 'num') return num(a.v + sign * b.v)
+    if (a.k === 'num' && b.k === 'num') return num(plusMinus(a.v, b.v))
     // A plain number takes the unit or currency of the other side
-    if (b.k === 'num') return withAmount(a, a.v + sign * b.v)
-    if (a.k === 'num') return withAmount(b, a.v + sign * b.v)
+    if (b.k === 'num') return withAmount(a, plusMinus(a.v, b.v))
+    if (a.k === 'num') return withAmount(b, plusMinus(a.v, b.v))
 
     if (a.k === 'money' && b.k === 'money') {
-      return money(a.v + sign * convertCurrency(b.v, b.cur, a.cur, this.ctx.rates), a.cur)
+      return money(plusMinus(a.v, convertCurrency(b.v, b.cur, a.cur, this.ctx.rates)), a.cur)
     }
     if (a.k === 'qty' && b.k === 'qty') {
       if (a.u.cat === 'temperature' && a.u.temp !== b.u.temp) {
         fail('Cannot add temperatures in different units')
       }
-      return withAmount(a, a.v + sign * this.toUnit(b, a.u))
+      return withAmount(a, plusMinus(a.v, this.toUnit(b, a.u)))
     }
     return fail('Cannot add these values')
   }
@@ -202,35 +221,40 @@ class Evaluator {
     // date − date → how long between them
     if (a.k === 'date' && b.k === 'date') {
       if (sign > 0) fail('Cannot add two dates')
-      return durationOf((a.ms - b.ms) / 1000)
+      return durationOf(new D(secondsBetween(a.ms, b.ms)))
     }
     const [when, period] = a.k === 'date' ? [a, b] : [b, a]
     if (b.k === 'date' && sign < 0) fail('Cannot subtract a date')
     if (period.k !== 'qty' || period.u.cat !== 'time') fail('Add a duration to a date')
 
-    // Months and years follow the calendar: "today + 1 month" is the same day next month
+    // Months, years, weeks and days follow the calendar: "today + 1 month" is the
+    // same day next month, "today + 1 day" is tomorrow even across a daylight
+    // saving change. Hours and smaller units are elapsed time.
     const unit = period.u.key.toLowerCase()
     const months = unit.startsWith('month')
       ? period.v
       : unit.startsWith('year')
-        ? period.v * 12
+        ? period.v.mul(12)
         : null
-    if (months !== null) {
-      const ms = addCalendarMonths(when.ms, sign * months)
-      if (ms !== null) return date(ms)
+    if (months !== null && months.isInteger()) {
+      return date(addCalendarMonths(when.ms, sign * months.toNumber()))
     }
-    return date(when.ms + sign * this.toUnit(period, SECOND) * 1000)
+    if (unit.startsWith('day') || unit.startsWith('week')) {
+      return date(addCalendarDays(when.ms, sign * this.toUnit(period, DAY).toNumber()))
+    }
+    const ms = this.toUnit(period, SECOND).mul(1000).toNumber()
+    return date(when.ms + sign * ms)
   }
 
   multiply(a, b) {
     if (a.k === 'date' || b.k === 'date') fail('Cannot multiply a date')
-    // "100 * 5%" → 5, "5% of" is handled separately
-    if (b.k === 'pct' && a.k !== 'pct') return withAmount(a, (a.v * b.v) / 100)
-    if (a.k === 'pct' && b.k !== 'pct') return withAmount(b, (a.v * b.v) / 100)
-    if (a.k === 'pct' && b.k === 'pct') return pct((a.v * b.v) / 100)
+    // "100 * 5%" → 5
+    if (b.k === 'pct' && a.k !== 'pct') return withAmount(a, a.v.mul(b.v).div(HUNDRED))
+    if (a.k === 'pct' && b.k !== 'pct') return withAmount(b, a.v.mul(b.v).div(HUNDRED))
+    if (a.k === 'pct' && b.k === 'pct') return pct(a.v.mul(b.v).div(HUNDRED))
 
-    if (a.k === 'num') return withAmount(b, a.v * b.v)
-    if (b.k === 'num') return withAmount(a, a.v * b.v)
+    if (a.k === 'num') return withAmount(b, a.v.mul(b.v))
+    if (b.k === 'num') return withAmount(a, a.v.mul(b.v))
     if (a.k === 'qty' && b.k === 'qty') return this.combineUnits(a, b, 1)
     return fail('Cannot multiply these values')
   }
@@ -238,19 +262,19 @@ class Evaluator {
   divide(a, b) {
     if (a.k === 'date' || b.k === 'date') fail('Cannot divide a date')
     if (b.k === 'pct') {
-      if (a.k === 'pct') return num(a.v / b.v)
-      return withAmount(a, a.v / (b.v / 100))
+      if (a.k === 'pct') return num(a.v.div(b.v))
+      return withAmount(a, a.v.div(b.v.div(HUNDRED)))
     }
-    if (b.k === 'num') return withAmount(a, a.v / b.v)
+    if (b.k === 'num') return withAmount(a, a.v.div(b.v))
     if (a.k === 'num' || a.k === 'pct') fail('Cannot divide a number by a unit or currency')
 
     if (a.k === 'money' && b.k === 'money') {
-      return num(a.v / convertCurrency(b.v, b.cur, a.cur, this.ctx.rates))
+      return num(a.v.div(convertCurrency(b.v, b.cur, a.cur, this.ctx.rates)))
     }
     if (a.k === 'qty' && b.k === 'qty') {
       // Same kind: a ratio. "1 h / 30 min" = 2
       if (dimsKey(a.u.dims) === dimsKey(b.u.dims) && a.u.cat === b.u.cat) {
-        return num(a.v / this.toUnit(b, a.u))
+        return num(a.v.div(this.toUnit(b, a.u)))
       }
       // distance ÷ litres-per-100km: use km per litre
       if (a.u.cat === 'length' && b.u.cat === 'fueleconomy' && dimsKey(b.u.dims) === 'L2') {
@@ -271,25 +295,25 @@ class Evaluator {
     const dims = combineDims(a.u.dims, b.u.dims, sign)
     const aSi = unitSi(a.u, this.ctx)
     const bSi = unitSi(b.u, this.ctx)
-    const si = sign > 0 ? aSi * bSi : aSi / bSi
-    const amount = sign > 0 ? a.v * b.v : a.v / b.v
-    if (dimsKey(dims) === '') return num(amount * si)
+    const si = sign > 0 ? aSi.mul(bSi) : aSi.div(bSi)
+    const amount = sign > 0 ? a.v.mul(b.v) : a.v.div(b.v)
+    if (dimsKey(dims) === '') return num(amount.mul(si))
     const fuel = sign < 0 && a.u.cat === 'volume' && b.u.cat === 'length'
     const derived = derivedUnit(dims, si, { fuel })
     if (!derived) fail('These units do not combine into a known quantity')
-    return qty(amount * derived.scale, derived.unit)
+    return qty(amount.mul(derived.scale), derived.unit)
   }
 
   power(a, b) {
     b = this.fraction(b)
     if (b.k !== 'num') fail('The exponent must be a plain number')
     a = this.fraction(a)
-    if (a.k === 'num') return num(a.v ** b.v)
+    if (a.k === 'num') return num(a.v.pow(b.v))
     // (5 m)^2 = 25 sq m
-    if (a.k === 'qty' && Number.isInteger(b.v) && b.v !== 0 && a.u.cat !== 'temperature') {
-      const dims = powDims(a.u.dims, b.v)
-      const derived = derivedUnit(dims, unitSi(a.u, this.ctx) ** b.v)
-      if (derived) return qty(a.v ** b.v * derived.scale, derived.unit)
+    if (a.k === 'qty' && b.v.isInteger() && !b.v.isZero() && a.u.cat !== 'temperature') {
+      const n = b.v.toNumber()
+      const derived = derivedUnit(powDims(a.u.dims, n), unitSi(a.u, this.ctx).pow(n))
+      if (derived) return qty(a.v.pow(n).mul(derived.scale), derived.unit)
     }
     return fail('Cannot raise this value to a power')
   }
@@ -300,16 +324,14 @@ class Evaluator {
   percentOf(rel, p, whole) {
     if (p.k !== 'pct') fail(`"${rel}" needs a percentage before it`)
     if (whole.k === 'date' || whole.k === 'pct') fail('Not an amount')
-    const factor = rel === 'of' ? p.v / 100 : rel === 'on' ? 1 + p.v / 100 : 1 - p.v / 100
-    return withAmount(whole, whole.v * factor)
+    return withAmount(whole, whole.v.mul(percentFactor(rel, p.v)))
   }
 
   // "5% of what is 6" = 120, "5% on what is 6" ≈ 5.71, "5% off what is 6" ≈ 6.32
   percentWhole(rel, p, part) {
     if (p.k !== 'pct') fail(`"${rel}" needs a percentage before it`)
     if (part.k === 'date' || part.k === 'pct') fail('Not an amount')
-    const factor = rel === 'of' ? p.v / 100 : rel === 'on' ? 1 + p.v / 100 : 1 - p.v / 100
-    return withAmount(part, part.v / factor)
+    return withAmount(part, part.v.div(percentFactor(rel, p.v)))
   }
 
   // "50 as a % of 100" = 50, "70 as a % on 20" = 250, "20 as a % off 70" ≈ 71.43
@@ -317,7 +339,8 @@ class Evaluator {
     const ratio = this.divide(a, b)
     if (ratio.k !== 'num') fail('Compare values of the same kind')
     const r = ratio.v
-    return num(rel === 'of' ? r * 100 : rel === 'on' ? (r - 1) * 100 : (1 - r) * 100)
+    if (rel === 'of') return num(r.mul(HUNDRED))
+    return num((rel === 'on' ? r.minus(ONE) : ONE.minus(r)).mul(HUNDRED))
   }
 
   // ---- Conversion ----
@@ -329,8 +352,12 @@ class Evaluator {
       if (value.k === 'money') {
         return money(convertCurrency(value.v, value.cur, target.code, this.ctx.rates), target.code)
       }
-      // A plain number is taken to be in that currency
-      if (value.k === 'num') return money(value.v, target.code)
+      // A plain number is in the user's default currency: "100 in EUR"
+      if (value.k === 'num') {
+        const from = this.ctx.defaultCurrency
+        if (!this.ctx.rates[from]) return money(value.v, target.code)
+        return money(convertCurrency(value.v, from, target.code, this.ctx.rates), target.code)
+      }
       return fail('Only money converts to a currency')
     }
 
@@ -343,11 +370,12 @@ class Evaluator {
     if (value.k === 'date') fail('Cannot format a date as a number')
     const v = value.v
     if (format === 'sci') return num(v, v.toExponential())
-    const radix = { hex: 16, bin: 2, oct: 8 }[format]
-    const prefix = { hex: '0x', bin: '0b', oct: '0o' }[format]
-    const int = Math.round(v)
-    const digits = Math.abs(int).toString(radix).toUpperCase()
-    return num(v, `${int < 0 ? '-' : ''}${prefix}${digits}`)
+    const int = v.toDecimalPlaces(0, D.ROUND_HALF_CEIL)
+    const based = { hex: 'toHexadecimal', bin: 'toBinary', oct: 'toOctal' }[format]
+    // decimal.js writes "0xff"; show "0xFF", and the sign before the prefix
+    const text = int.abs()[based]()
+    const shown = format === 'hex' ? `0x${text.slice(2).toUpperCase()}` : text
+    return num(v, `${int.isNegative() ? '-' : ''}${shown}`)
   }
 
   // ---- Functions ----
@@ -356,7 +384,7 @@ class Evaluator {
     const { fn } = node
     if (fn === 'fromunix') {
       if (arg.k !== 'num') fail('fromunix needs a timestamp in seconds')
-      return date(arg.v * 1000)
+      return date(arg.v.mul(1000).toNumber())
     }
     if (fn in AMOUNT_FUNCTIONS) {
       if (arg.k === 'date') fail('Not an amount')
@@ -368,15 +396,15 @@ class Evaluator {
       return num(TRIG_FUNCTIONS[fn](radians))
     }
     const x = this.plain(arg)
-    if (fn === 'root') return num(Math.pow(x, 1 / node.base))
-    if (fn === 'logBase') return num(Math.log(x) / Math.log(node.base))
+    if (fn === 'root') return num(x.pow(ONE.div(node.base)))
+    if (fn === 'logBase') return num(x.ln().div(node.base.ln()))
     return num(NUMBER_FUNCTIONS[fn](x))
   }
 
   // The amount of a value, for functions of a plain number. sqrt($16) = 4.
   plain(value) {
     if (value.k === 'date') fail('Not an amount')
-    return value.k === 'pct' ? value.v / 100 : value.v
+    return value.k === 'pct' ? value.v.div(HUNDRED) : value.v
   }
 }
 
@@ -386,12 +414,12 @@ const DURATION_UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'secon
 const durationOf = (seconds) => {
   for (const name of DURATION_UNITS) {
     const unit = lookupUnit(name)
-    const amount = seconds / unit.si
-    if (Math.abs(amount) >= 1 && Number.isInteger(amount)) {
-      return qty(amount, unit, Math.abs(amount) === 1 ? name : `${name}s`)
+    const amount = seconds.div(unit.si)
+    if (amount.abs().gte(1) && amount.isInteger()) {
+      return qty(amount, unit, amount.abs().eq(1) ? name : `${name}s`)
     }
   }
-  return qty(seconds / DAY.si, DAY, 'days')
+  return qty(seconds.div(DAY.si), DAY, 'days')
 }
 
 /**

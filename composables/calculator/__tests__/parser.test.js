@@ -5,10 +5,10 @@ import { tokenize } from '../lexer'
 import { parse } from '../parser'
 import { displayValue } from '../values'
 
-// Evaluate one expression to its numeric amount
+// Evaluate one expression to its amount, as a JavaScript number
 const ev = (input) => {
   const ctx = createContext()
-  return evaluate(parse(tokenize(input), ctx), ctx).v
+  return evaluate(parse(tokenize(input), ctx), ctx).v.toNumber()
 }
 // Evaluate one expression to its display text
 const show = (input) => {
@@ -161,8 +161,29 @@ describe('typed values', () => {
     expect(() => ev('5 km in EUR')).toThrow()
   })
 
-  it('tags plain numbers with a conversion target', () => {
-    expect(show('100 in EUR')).toBe('100 EUR')
+  it('converts plain numbers to a target', () => {
+    // Plain numbers are in the default currency, USD unless set
+    expect(show('100 in EUR')).toBe('87 EUR')
     expect(show('5 in km')).toBe('5 km')
+  })
+})
+
+describe('exact decimal arithmetic', () => {
+  it('decimal input stays exact', () => {
+    expect(show('0.1 + 0.2')).toBe('0.3')
+    expect(show('0.1 + 0.2 - 0.3')).toBe('0')
+    expect(show('1.1 * 1.1')).toBe('1.21')
+  })
+
+  it('large amounts keep their cents', () => {
+    expect(show('$1000000000000.10 + $0.20')).toBe('1000000000000.3 USD')
+    expect(show('9007199254740993 + 0')).toBe('9007199254740993')
+  })
+
+  it('unit conversions use exact definitions', () => {
+    expect(show('1 gal in l')).toBe('3.785411784 l')
+    expect(show('1 lb in kg')).toBe('0.45359237 kg')
+    expect(show('1 mile in ft')).toBe('5280 ft')
+    expect(show('36 km/h in m/s')).toBe('10 m/s')
   })
 })

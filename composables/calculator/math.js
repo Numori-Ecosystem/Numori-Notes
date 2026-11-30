@@ -1,80 +1,79 @@
-// Number formatting and math functions
-import { constants } from './constants'
+// Number formatting and math functions. Amounts are Decimals (see decimal.js).
+import { D, ONE, PI } from './decimal'
+
+// Results show at most this many decimal places
+const DISPLAY_DECIMALS = 10
 
 // ---- Format result ----
 export const formatResult = (value) => {
   if (value === null || value === undefined) return null
-  if (typeof value !== 'number') return String(value)
-  if (!isFinite(value)) return null
+  if (typeof value !== 'number' && !(value instanceof D)) return String(value)
+  const d = value instanceof D ? value : new D(value)
+  if (!d.isFinite()) return null
 
-  // Handle very small numbers
-  if (Math.abs(value) < 1e-10 && value !== 0) return value.toExponential()
+  // Very small numbers in scientific notation rather than rounded to 0
+  if (!d.isZero() && d.abs().lt('1e-10')) return d.toExponential()
 
-  // Round to avoid floating point artifacts
-  const rounded = Math.round(value * 1e10) / 1e10
-
-  if (Number.isInteger(rounded)) return rounded.toString()
-
-  // Format with reasonable decimal places
-  const str = rounded.toString()
-  if (str.includes('e')) return str
-
-  // Limit to 10 decimal places
-  const fixed = rounded.toFixed(10).replace(/0+$/, '').replace(/\.$/, '')
-  return fixed
+  const rounded = d.toDecimalPlaces(DISPLAY_DECIMALS, D.ROUND_HALF_UP)
+  if (rounded.isZero()) return '0'
+  // Very large numbers in scientific notation, like JavaScript does
+  if (rounded.abs().gte('1e21')) return rounded.toString()
+  return rounded.toFixed()
 }
 
 // ---- Constants ----
 export const CONSTANT_VALUES = {
-  pi: constants.pi,
-  π: constants.pi,
-  e: constants.e,
-  tau: constants.tau,
-  phi: constants.phi,
+  pi: PI,
+  π: PI,
+  e: ONE.exp(),
+  tau: PI.mul(2),
+  phi: ONE.plus(new D(5).sqrt()).div(2),
 }
 
 // ---- Functions ----
 
-// The largest n whose factorial is a finite double.
-const MAX_FACTORIAL = 170
+// Factorials beyond this take too long to be worth computing in a note
+const MAX_FACTORIAL = 10_000
 
 const factorial = (x) => {
-  // Tolerate float noise such as 0.1 * 30 = 3.0000000000000004
-  const n = Math.round(x)
-  if (n < 0 || Math.abs(x - n) > 1e-9) throw new Error('Factorial needs a non-negative integer')
-  // Larger inputs overflow to Infinity; bail out before looping up to n.
-  if (n > MAX_FACTORIAL) return Infinity
-  let r = 1
-  for (let i = 2; i <= n; i++) r *= i
+  // Tolerate noise such as a value computed as 2.9999999999999999999999999999999999
+  const n = x.toDecimalPlaces(0, D.ROUND_HALF_UP)
+  if (n.isNegative() || x.minus(n).abs().gt('1e-20')) {
+    throw new Error('Factorial needs a non-negative integer')
+  }
+  if (n.gt(MAX_FACTORIAL)) throw new Error('Factorial too large')
+  let r = ONE
+  for (let i = 2; i <= n.toNumber(); i++) r = r.mul(i)
   return r
 }
 
 /** Functions that keep the unit or currency of their argument: round($3.456) = $3. */
 export const AMOUNT_FUNCTIONS = {
-  round: Math.round,
-  ceil: Math.ceil,
-  floor: Math.floor,
-  abs: Math.abs,
+  // Halves round up, like Math.round: round(2.5) = 3, round(-2.5) = -2
+  round: (x) => x.toDecimalPlaces(0, D.ROUND_HALF_CEIL),
+  ceil: (x) => x.ceil(),
+  floor: (x) => x.floor(),
+  abs: (x) => x.abs(),
 }
 
 /** Functions of a plain number. */
 export const NUMBER_FUNCTIONS = {
-  sqrt: Math.sqrt,
-  cbrt: Math.cbrt,
-  log: Math.log10,
-  ln: Math.log,
+  sqrt: (x) => x.sqrt(),
+  cbrt: (x) => x.cbrt(),
+  log: (x) => D.log10(x),
+  ln: (x) => x.ln(),
   fact: factorial,
-  arcsin: Math.asin,
-  arccos: Math.acos,
-  arctan: Math.atan,
-  sinh: Math.sinh,
-  cosh: Math.cosh,
-  tanh: Math.tanh,
+  arcsin: (x) => x.asin(),
+  arccos: (x) => x.acos(),
+  arctan: (x) => x.atan(),
+  sinh: (x) => x.sinh(),
+  cosh: (x) => x.cosh(),
+  tanh: (x) => x.tanh(),
 }
 
 /** Trigonometric functions: the argument is in radians, or an angle such as 30°. */
 export const TRIG_FUNCTIONS = {
-  sin: Math.sin,
-  cos: Math.cos,
-  tan: Math.tan,
+  sin: (x) => x.sin(),
+  cos: (x) => x.cos(),
+  tan: (x) => x.tan(),
 }

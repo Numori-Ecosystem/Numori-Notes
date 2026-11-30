@@ -8,6 +8,7 @@
 // line's. Plain numbers are added as they are. Mixing kinds of units (km and
 // hours), or units and money, is an error, so the line gets no result.
 import { convertCurrency } from './currency'
+import { ZERO } from './decimal'
 import { convertAmount } from './units'
 import { ValueError, money, num, qty } from './values'
 
@@ -38,14 +39,15 @@ const blockValues = ({ index, lines, values }, filter) => {
   return found
 }
 
+// amounts are Decimals
 const combine = (op, amounts) => {
-  const total = amounts.reduce((a, b) => a + b, 0)
+  const total = amounts.reduce((a, b) => a.plus(b), ZERO)
   if (op === 'sum') return total
-  if (op === 'avg') return amounts.length > 0 ? total / amounts.length : 0
+  if (op === 'avg') return amounts.length > 0 ? total.div(amounts.length) : ZERO
   // sub: the first line's value minus all the others (amounts arrive nearest-first)
-  if (amounts.length === 0) return 0
+  if (amounts.length === 0) return ZERO
   const [first, ...rest] = [...amounts].reverse()
-  return rest.reduce((acc, v) => acc - v, first)
+  return rest.reduce((acc, v) => acc.minus(v), first)
 }
 
 /**

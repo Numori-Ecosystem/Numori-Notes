@@ -15,11 +15,13 @@ export const resolveCurrency = (token) => {
   )
 }
 
+/** Convert an amount (a Decimal) between currencies through their USD rates. */
 export const convertCurrency = (value, fromCurrency, toCurrency, rates) => {
+  if (fromCurrency === toCurrency) return value
   const fromRate = rates[fromCurrency]
   const toRate = rates[toCurrency]
   if (!fromRate || !toRate) throw new Error('Unknown currency')
-  return (value / fromRate) * toRate
+  return value.div(fromRate).mul(toRate)
 }
 
 /**

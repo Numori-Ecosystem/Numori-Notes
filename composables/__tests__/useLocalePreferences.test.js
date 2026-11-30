@@ -28,7 +28,8 @@ vi.stubGlobal('import', { meta: { client: true } })
 // Dexie load path uses import.meta.client — we need to ensure it's truthy
 Object.defineProperty(import.meta, 'client', { value: true, writable: true })
 
-const { useLocalePreferences, LOCALE_PRESETS } = await import('../useLocalePreferences.js')
+const { useLocalePreferences, LOCALE_PRESETS, withCurrency } =
+  await import('../useLocalePreferences.js')
 const dbModule = await import('~/db.js')
 const db = dbModule.default
 
@@ -41,6 +42,7 @@ beforeEach(() => {
 // ─── All expected default values ───
 const EXPECTED_DEFAULTS = {
   // Locale
+  currency: 'GBP',
   volume: 'uk_gallon',
   fuelEconomy: 'mpg_uk',
   distance: 'miles',
@@ -370,5 +372,31 @@ describe('Editor Options Mapping', () => {
     expect(mapCursorStyle('line-thin')).toBe('line-thin')
     expect(mapCursorStyle('garbage')).toBe('line')
     expect(mapCursorStyle(undefined)).toBe('line')
+  })
+})
+
+describe('Default currency', () => {
+  const savedUS = { ...LOCALE_PRESETS.US }
+  delete savedUS.currency
+
+  it('each preset sets its currency', () => {
+    const { preferences, applyPreset } = useLocalePreferences()
+    applyPreset('JP')
+    expect(preferences.currency).toBe('JPY')
+    applyPreset('DE')
+    expect(preferences.currency).toBe('EUR')
+  })
+
+  it("preferences saved before the setting existed take the matching preset's currency", () => {
+    expect(withCurrency(savedUS).currency).toBe('USD')
+    expect(withCurrency({ ...LOCALE_PRESETS.JP, currency: undefined }).currency).toBe('JPY')
+  })
+
+  it('custom preferences without a currency fall back to the default', () => {
+    expect(withCurrency({ ...savedUS, distance: 'km' }).currency).toBe('GBP')
+  })
+
+  it('a saved currency is kept', () => {
+    expect(withCurrency({ ...savedUS, currency: 'CHF' }).currency).toBe('CHF')
   })
 })
