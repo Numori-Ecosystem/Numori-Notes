@@ -29,3 +29,7 @@ logs
 # Generated at build time by modules/version.js
 public/sw.js
 public/version.json
+
+# Playwright
+/test-results/
+/playwright-report/

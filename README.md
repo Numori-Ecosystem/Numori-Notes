@@ -60,6 +60,7 @@ npm run dev                 # http://localhost:3000
 | `npm run generate`       | Static site generation                          |
 | `npm run test`           | Run all tests once (vitest)                     |
 | `npm run test:watch`     | Run tests in watch mode                         |
+| `npm run test:e2e`       | Build, then run the browser tests (Playwright)  |
 
 To release a new version, run `npm version minor` (or `patch`). It updates
 `package.json` and, through `scripts/native-version.mjs`, the Android
@@ -709,6 +710,11 @@ Tests are colocated alongside their source files in `__tests__/` directories —
 npm run test          # single run
 npm run test:watch    # watch mode
 ```
+
+Browser tests for the editor live in `e2e/` and run with Playwright against the
+built app (no database needed; notes live in the browser). The first run needs
+`npx playwright install chromium`; then `npm run test:e2e` builds the app and
+runs them, or `npx playwright test` reuses an existing build.
 
 ### Test setup
 

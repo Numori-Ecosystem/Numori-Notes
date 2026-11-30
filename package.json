@@ -66,6 +66,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "nuxt build && playwright test",
     "prepare": "husky",
     "version": "node scripts/native-version.mjs && git add android/app/build.gradle ios/App/App.xcodeproj/project.pbxproj"
   },
@@ -116,6 +117,7 @@
     "@capacitor/cli": "^8.4.2",
     "@iconify-json/mdi": "^1.2.3",
     "@nuxt/eslint": "^1.16.0",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.1.2",
