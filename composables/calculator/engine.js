@@ -25,7 +25,7 @@ import {
 
 // A line that is only digits and operators. If it fails to evaluate (e.g.
 // division by zero) it gets no result, rather than its last number.
-const PURE_MATH_RE = /^[\d\s.,_+\-*/^%()<>=!&|~]+$/
+const PURE_MATH_RE = /^[\d\s.,_+\-*/^%()<>=!&|~\u00A0]+$/
 
 // Lines that might be a clock or time zone conversion: "PST time",
 // "time in Tokyo", "2:30 pm HKT in Berlin"
@@ -92,7 +92,7 @@ const evaluateExpression = (input, env, ctx) => {
     }
   }
 
-  const node = parse(tokenize(clean), ctx)
+  const node = parse(tokenize(clean, { numberFormat: ctx.numberFormat }), ctx)
   const value = evaluate(node, ctx, env)
   if (!isFiniteValue(value)) throw new ValueError('Not a finite result')
   return { value, literal: isLiteral(node), aggregate: isAggregate(node) }
@@ -199,7 +199,11 @@ const evaluateLineContent = (line, env, ctx) => {
     // Fallback 2: extract trailing number (with optional currency) from plain text
     // e.g. "Arwen 900 eur" → 900 EUR, "transporte Kaisa 2000" → 2000
     // Quoted text is not part of a calculation: 'Room "101"' takes no number
-    const extracted = extractTrailingNumber(input.replace(/"[^"]*"/g, '').trim(), ctx.rates)
+    const extracted = extractTrailingNumber(
+      input.replace(/"[^"]*"/g, '').trim(),
+      ctx.rates,
+      ctx.numberFormat,
+    )
     if (extracted) {
       line.type = 'label'
       const amount = new D(extracted.value)
@@ -221,6 +225,8 @@ const evaluateLineContent = (line, env, ctx) => {
  * @param {boolean} [options.showResultsInCodeBlocks] evaluate lines inside ``` fences too
  * @param {Record<string, number>} [options.rates] exchange rates relative to 1 USD
  *   (default: built-in fallback rates)
+ * @param {string} [options.numberFormat] how the user writes numbers: "comma_dot"
+ *   (1,000.5, the default), "dot_comma" (1.000,5) or "space_comma" (1 000,5)
  * @param {string} [options.dateFormat] the user's date format; decides whether 11/03/2026
  *   is 11 March (DD/MM/YYYY, the default) or November 3 (MM/DD/YYYY)
  * @param {string} [options.defaultCurrency] currency of plain numbers converted to a

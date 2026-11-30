@@ -127,8 +127,8 @@ describe('fixed: number syntax', () => {
     expect(parseFloat(result('1,000 km in miles'))).toBeCloseTo(621.371, 3)
   })
 
-  it('a comma that is not a thousands separator gives no result', () => {
-    expect(result('1,5')).toBeNull()
+  it('a comma before one or two digits is a decimal mark', () => {
+    expect(result('1,5')).toBe('1.5')
   })
 
   it('a leading zero is decimal', () => {
@@ -826,5 +826,45 @@ describe('days and moments', () => {
     expect(result('today + 2 days', { now })).toBe('3/13/2026')
     expect(result('today + 3 hours', { now })).toBe('3/11/2026, 3:00:00 AM')
     expect(result('now', { now })).toBe('3/11/2026, 9:30:00 AM')
+  })
+})
+
+describe("typing numbers in the user's number format", () => {
+  const dotComma = { numberFormat: 'dot_comma' }
+  const spaceComma = { numberFormat: 'space_comma' }
+
+  it('reads a decimal comma', () => {
+    expect(result('1,5 + 1', dotComma)).toBe('2.5')
+    expect(result('2,50 € + 1,25 €', dotComma)).toBe('3.75 EUR')
+    expect(result('1,5 km in m', spaceComma)).toBe('1500 m')
+    expect(result(',5 * 2', dotComma)).toBe('1')
+  })
+
+  it('reads thousands groups', () => {
+    expect(result('1.000,50 + 1', dotComma)).toBe('1001.5')
+    expect(result('12.345.678,9', dotComma)).toBe('12345678.9')
+    expect(result('1 000,5 + 1', spaceComma)).toBe('1001.5')
+    expect(result('10% of 1.000', dotComma)).toBe('100')
+  })
+
+  it('still reads a decimal dot that is not a thousands group', () => {
+    expect(result('1.5 + 1', dotComma)).toBe('2.5')
+    expect(result('1.500 + 1', spaceComma)).toBe('2.5')
+  })
+
+  it('reads amounts in text the same way', () => {
+    expect(results(['Gas 2,50 eur', 'Rent 1.200 eur', 'sum'], dotComma)[2]).toBe('1202.5 EUR')
+  })
+
+  it('by default, groups thousands with a comma but reads "2,50" as a decimal', () => {
+    expect(result('1,000 + 1')).toBe('1001')
+    expect(result('1,5 + 1')).toBe('2.5')
+    expect(result('Gas 2,50 eur')).toBe('2.5 EUR')
+    expect(result('1,2345')).toBeNull()
+  })
+
+  it('dates and hex are unaffected', () => {
+    expect(result('11.03.2026', dotComma)).toBe('3/11/2026')
+    expect(result('0xFF', dotComma)).toBe('255')
   })
 })

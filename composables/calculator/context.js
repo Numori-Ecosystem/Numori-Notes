@@ -7,6 +7,8 @@
 //   previousResult  value of the last line with a result ("prev")
 //   rates           exchange rates relative to 1 USD
 //   defaultCurrency currency of plain numbers converted to a currency ("100 in EUR")
+//   numberFormat    how numbers are written: "comma_dot" (1,000.5), "dot_comma"
+//                   (1.000,5) or "space_comma" (1 000,5); see lexer.js
 //   dateFormat      how dates like 11/03/2026 are read: "DD/MM/YYYY" (day first)
 //                   or "MM/DD/YYYY" (month first); year-first dates are always Y-M-D
 //   css             CSS unit sizes in px; a note can redefine em/rem
@@ -17,7 +19,7 @@ import { D, toDecimal } from './decimal'
 
 /**
  * @param {{ rates?: Record<string, number>, defaultCurrency?: string, dateFormat?: string,
- *   now?: Date }} [options]
+ *   numberFormat?: string, now?: Date }} [options]
  */
 export const createContext = (options = {}) => ({
   variables: new Map(),
@@ -25,6 +27,7 @@ export const createContext = (options = {}) => ({
   rates: options.rates ?? FALLBACK_RATES,
   defaultCurrency: options.defaultCurrency ?? 'USD',
   dateFormat: options.dateFormat ?? 'DD/MM/YYYY',
+  numberFormat: options.numberFormat ?? 'comma_dot',
   css: Object.fromEntries(Object.entries(DEFAULT_CSS).map(([k, v]) => [k, toDecimal(v)])),
   ppi: new D(96),
   now: options.now ?? new Date(),

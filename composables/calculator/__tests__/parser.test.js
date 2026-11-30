@@ -105,7 +105,7 @@ describe('rejects anything that is not an expression', () => {
     '[].at',
     '[].at.constructor("alert(1)")``',
     '(()=>1)()',
-    '1,2',
+    '1,2345',
     '1.2.3',
     '0x',
     '(1',

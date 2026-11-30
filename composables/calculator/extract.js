@@ -9,23 +9,34 @@
 // and correct the rest (quoting text, "Room "101"", leaves it out).
 import { CURRENCY_SYMBOL_RE, FALLBACK_RATES } from './constants'
 import { resolveCurrency } from './currency'
+import { NUMBER_FORMATS, parseNumberText } from './lexer'
 import { formatResult } from './math'
 
-const TRAILING_NUMBER_RE = new RegExp(
-  `(?:^|\\s)(\\d[\\d,]*(?:\\.\\d+)?)\\s*([a-zA-Z]{1,20}|${CURRENCY_SYMBOL_RE})?$`,
+// A number at the end of the line, with an optional currency or word after it,
+// written in the user's number format ("1,500.50" or "1.500,50")
+const TRAILING_NUMBER_RES = Object.fromEntries(
+  Object.entries(NUMBER_FORMATS).map(([name, f]) => [
+    name,
+    new RegExp(`(?:^|\\s)(${f.source})\\s*([a-zA-Z]{1,20}|${CURRENCY_SYMBOL_RE})?$`),
+  ]),
 )
 
 /**
  * Try to extract a trailing number with optional currency/unit suffix from a text line.
  * Returns null if no number is found, or if it is written as a code or reference.
  */
-export const extractTrailingNumber = (input, rates = FALLBACK_RATES) => {
+export const extractTrailingNumber = (
+  input,
+  rates = FALLBACK_RATES,
+  numberFormat = 'comma_dot',
+) => {
   // The number must be preceded by a space or start of string (after any text)
-  const match = input.match(TRAILING_NUMBER_RE)
-  if (!match) return null
+  const re = TRAILING_NUMBER_RES[numberFormat] ?? TRAILING_NUMBER_RES.comma_dot
+  const match = input.match(re)
+  if (!match || !/^\d/.test(match[1])) return null
 
   const raw = match[1]
-  const value = parseFloat(raw.replace(/,/g, ''))
+  const value = parseNumberText(raw, numberFormat).toNumber()
   if (isNaN(value)) return null
 
   const suffix = match[2]

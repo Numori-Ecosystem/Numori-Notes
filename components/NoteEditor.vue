@@ -480,7 +480,7 @@ watch(() => props.localePreferences, () => {
   }
 }, { deep: true })
 
-watch(() => [props.localePreferences?.showResultsInCodeBlocks, props.localePreferences?.currency, props.localePreferences?.dateFormat], () => {
+watch(() => [props.localePreferences?.showResultsInCodeBlocks, props.localePreferences?.currency, props.localePreferences?.dateFormat, props.localePreferences?.numberFormat], () => {
   updateLines(localContent.value)
   updateInlineDecorations()
 })
@@ -688,6 +688,7 @@ const updateLines = (text) => {
     showResultsInCodeBlocks: props.localePreferences?.showResultsInCodeBlocks ?? false,
     defaultCurrency: props.localePreferences?.currency,
     dateFormat: props.localePreferences?.dateFormat,
+    numberFormat: props.localePreferences?.numberFormat,
   })
   reformatDisplay()
 }
