@@ -20,7 +20,7 @@
 const categories = [
   {
     title: 'Length',
-    lines: ['1 km in m', '1 mile in km', '1 foot in cm', '1 inch in cm', '1 yard in m', '1 km + 500 m in m'],
+    lines: ['1 km in m', '1 mile in km', '5 ft 11 in in cm', '1 inch in cm', '1 yard in m', '1 km + 500 m in m'],
   },
   {
     title: 'Weight',
@@ -33,6 +33,7 @@ const categories = [
   {
     title: 'Temperature',
     lines: ['0 celsius in fahrenheit', '100 celsius in fahrenheit', '32 fahrenheit in celsius', '0 celsius in kelvin'],
+    note: 'Write "kelvin" in full: a k after a number means thousand (5k = 5000).',
   },
   {
     title: 'Area',
@@ -50,6 +51,16 @@ const categories = [
     title: 'Data',
     lines: ['1 GB in MB', '1 TB in GB', '1 GiB in MiB', '1 byte in bits', '1 KiB in bytes'],
     note: 'KB/MB/GB use 1000 (SI). KiB/MiB/GiB use 1024 (binary).',
+  },
+  {
+    title: 'Data rates',
+    lines: ['100 Mbps in MB/s', '1 GB / 10 s', '4 GB / 50 Mbps'],
+    note: 'Lower-case b is bits (Mbps, Mbit/s), upper-case B is bytes (MB/s, MBps).',
+  },
+  {
+    title: 'Combining units',
+    lines: ['5 m * 3 m', '100 km / 2 h', '60 km/h * 30 min', '100 km * 8 l/100km'],
+    note: 'Units multiply and divide into areas, volumes, speeds, durations and more.',
   },
   {
     title: 'Angular',

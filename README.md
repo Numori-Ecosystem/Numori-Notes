@@ -6,14 +6,14 @@ Do math with natural language and get results in real time as you type. Just wri
 
 ### What it does
 
-- **Natural language math** — type `half of 500`, `30% off 89.99`, `sqrt(144)`, or `3 hours 20 min + 45 min` and see results live as you write
+- **Natural language math** — type `15% of 340`, `30% off 89.99`, `sqrt(144)`, or `3 hours 20 min + 45 min` and see results live as you write, in exact decimals
 - **Full notepad** — markdown support, multiple notes, tags, search, templates, and export to PDF, HTML, Markdown, and plain text
 - **Note groups** — organise notes into groups, create groups from bulk selection, drag-and-drop reordering
-- **45+ currencies with live rates** — `100 GBP in JPY` just works, updated on every session
-- **Unit conversions** — length, weight, volume, temperature, area, speed, data, time, CSS units, and more
-- **Date & time** — `days until christmas`, `today + 3 weeks`, timezone conversions
+- **150+ currencies with live rates** — `100 GBP in JPY` just works, updated on every session; set your default currency so `100 in EUR` converts from it
+- **Unit conversions** — length, weight, volume, temperature, area, speed, data, data rates, time, CSS units, and more; units combine (`100 km / 2 h` = 50 km/h)
+- **Date & time** — `today + 3 weeks`, `2026-03-11 - today`, `9 am London in Tokyo`
 - **Variables** — `rent = 1200` then use `rent` in later lines
-- **Aggregation** — `sum` and `average` across previous lines
+- **Aggregation** — `sum`, `sub` and `average` across previous lines, with units and currencies converted; the lines used are highlighted
 - **Cloud sync with E2E encryption** — optional account, end-to-end encrypted, the server never sees your notes
 - **Session management** — view active sessions across devices, revoke any session remotely, automatic logout on revoked devices
 - **Email verification & password recovery** — verify your email, recover your account with OTP-based password reset
@@ -163,15 +163,21 @@ npm run dev                 # http://localhost:3000
 │   └── WelcomeWizard.vue          # First-run onboarding wizard
 ├── composables/
 │   ├── calculator/                # Calculator engine modules
-│   │   ├── index.js               # Main entry — line-by-line pipeline
-│   │   ├── aggregation.js         # sum / total / average
-│   │   ├── constants.js           # pi, e, tau, phi, etc.
+│   │   ├── index.js               # Vue wrapper: live exchange rates + useCalculator()
+│   │   ├── engine.js              # evaluateLines(): line-by-line orchestration (pure)
+│   │   ├── lexer.js               # Tokenizer: numbers, units, currencies, dates, words
+│   │   ├── parser.js              # Tokens → syntax tree (precedence, word operators)
+│   │   ├── evaluate.js            # Syntax tree → typed values; arithmetic per kind
+│   │   ├── values.js              # Value types and result display
+│   │   ├── context.js             # Per-evaluation state (variables, prev, em/rem, ppi)
+│   │   ├── decimal.js             # Exact decimal arithmetic (decimal.js, 34 digits)
+│   │   ├── aggregation.js         # sum / sub / average over typed values
+│   │   ├── constants.js           # Unit tables, fallback rates, currency symbols
 │   │   ├── currency.js            # Live exchange rates + conversion
-│   │   ├── datetime.js            # Date / time / duration / timezone
-│   │   ├── extract.js             # Expression extraction and parsing helpers
-│   │   ├── math.js                # Arithmetic, functions, trig, bitwise
-│   │   ├── scales.js              # k, M, billion, trillion, SI prefixes
-│   │   ├── units.js               # Unit conversion (length, weight, …)
+│   │   ├── datetime.js            # Date formatting, calendar arithmetic, time zones
+│   │   ├── extract.js             # Amounts in plain-text lines ("Rent 900 eur")
+│   │   ├── math.js                # Number formatting, functions, constants
+│   │   ├── units.js               # Unit registry, dimensions, conversion
 │   │   ├── data/
 │   │   │   ├── currencies.json    # Currency codes and metadata
 │   │   │   └── timezones.json     # Timezone aliases and mappings
@@ -337,8 +343,9 @@ The app is a client-side SPA (`ssr: false` in `nuxt.config.ts`) with an optional
 
 ### Key modules
 
-- `useCalculator.js` — The core engine. Parses natural language input and evaluates arithmetic, percentages, unit conversions, currency exchange, date/time, variables, and aggregation (sum/average). This is where most of the logic lives and where most contributions will happen.
-- `useNumoriLanguage.js` — Registers a custom CodeMirror language (`numori`) with syntax highlighting for numbers, operators, units, currencies, functions, and comments.
+- `composables/calculator/` — The calculator engine (see below). `useCalculator.js` is its Vue entry point. This is where most of the logic lives and where most contributions will happen.
+- `useNumoriLanguage.js` — Registers a custom CodeMirror language (`numori`); highlighting uses the calculator's own lexer.
+- `useDisplayFormatter.js` — Applies the user's number, precision, date and time preferences to results.
 - `useNotes.js` — Manages multiple notes with auto-save to IndexedDB via Dexie.js.
 - `useGroups.js` / `useGroupManagement.js` — Note group state and CRUD with cloud sync support.
 - `useAppLock.js` — PIN / biometric app lock for native mobile apps with configurable auto-lock timeout.
@@ -349,26 +356,44 @@ The app is a client-side SPA (`ssr: false` in `nuxt.config.ts`) with an optional
 
 ### Calculator engine overview
 
-The calculator processes input line-by-line. Each line goes through this pipeline:
+`evaluateLines(lines, options)` in `composables/calculator/engine.js` is a pure
+function: the same lines and options give the same results, with no module
+state and no Vue dependency. Options are the exchange rates, the current time,
+the default currency, and the user's number and date formats.
 
-1. Check for formatting (headers `#`, comments `//`, labels `Label:`)
-2. Check for variable assignment (`x = ...`)
-3. Check for aggregation keywords (`sum`, `total`, `average`, `avg`)
-4. Try timezone conversion
-5. Try date/time expression
-6. Try `fromunix()` function
-7. Try number format conversion (`X in hex/bin/oct/sci`)
-8. Try unit conversion (length, weight, volume, temp, area, speed, data, time, CSS, angular)
-9. Try currency conversion
-10. Fall back to regular math evaluation
+Each line is handled like this:
+
+1. Formatting: headers `#`, comments `//`, labels `Label:`, Markdown bullets,
+   checkboxes, quotes, bold and strikethrough are recognised and removed
+2. Variable assignment (`x = ...`)
+3. Clock lines and time zone conversions (`PST time`, `9 am London in Tokyo`)
+4. Everything else is tokenized once (`lexer.js`), parsed into a syntax tree
+   (`parser.js`) and evaluated to a typed value (`evaluate.js`)
+5. If the line doesn't read as an expression, a number at its end is taken as
+   an amount (`extract.js`), and the editor marks it so the user can see it
+
+Values keep their kind through every operation: number, percentage, money,
+quantity (with a unit) or date. Units carry dimensions, so they multiply and
+divide into other units (`km / h` is a speed, `miles / mpg` a volume).
+Arithmetic is exact decimal (decimal.js, 34 digits), and unit factors are the
+exact legal definitions.
 
 Important implementation details:
 
-- `mod` uses `⊘` as an internal placeholder to avoid conflict with the `%` percentage handler
-- `xor` uses `⊕` to distinguish from `^` (exponentiation)
-- Variable assignment is checked before sum/total keywords to prevent `total = X` from being caught as an aggregation
-- The `times` word operator uses `\btimes\b` word boundary to avoid conflicts with date expressions
-- Exchange rates are fetched live from [fawazahmed0/exchange-api](https://github.com/fawazahmed0/exchange-api) on startup, with hardcoded fallback rates for offline use
+- Note text is never evaluated as JavaScript; the parser accepts only the
+  calculator's own grammar
+- Word operators (`and`, `with`, `times`, `mod`, …) only act between two
+  values, so names and label text are left alone
+- Variables are looked up by name, case-insensitively; a number followed by a
+  unit name is always a quantity
+- `sum`, `sub` and `average` work on the typed values of the lines above, back
+  to the nearest empty line; earlier sums, dates and percentages are skipped,
+  and each result lists the lines it used (`sumOf`)
+- Exchange rates are fetched live on startup, with built-in fallback rates for
+  offline use; currencies the live source doesn't cover (BTC, ETH) keep their
+  fallback rate
+- Highlighting in the editor uses the same lexer, so what is coloured as a
+  number, unit or currency is exactly what is calculated as one
 
 ## Security & authentication
 
@@ -660,7 +685,7 @@ Without them the app still works and shares still change; connected peers just k
 
 ## Testing
 
-Tests are colocated alongside their source files in `__tests__/` directories — 890+ tests across 47 test files covering calculator features, composables, server APIs, utilities, and the client side of collaborative editing (CRDT document handling, capability tokens, room authorization, presence, and share-link flows).
+Tests are colocated alongside their source files in `__tests__/` directories — 1,100+ tests across 51 test files covering calculator features, composables, server APIs, utilities, and the client side of collaborative editing (CRDT document handling, capability tokens, room authorization, presence, and share-link flows).
 
 ```bash
 npm run test          # single run
@@ -669,13 +694,10 @@ npm run test:watch    # watch mode
 
 ### Test setup
 
-The composable uses Nuxt's auto-imported `ref`. Since tests run outside Nuxt, we mock it:
-
-```js
-vi.stubGlobal('ref', (val) => ({ value: val }))
-```
-
-Tests use four helper functions:
+The engine has no Vue dependency, so its tests call `evaluateLines` from
+`composables/calculator/engine.js` directly, passing fixed `now`, `rates` or
+preferences when a result depends on them. Older test files use helpers that go
+through `useCalculator()`:
 
 ```js
 calc(expression) // evaluate single expression, return result string
@@ -850,7 +872,7 @@ Apple's AASA validator: `https://app-site-association.cdn-apple.com/a/v1/notes.n
 
 ## What the app does (quick reference)
 
-Arithmetic, word operators, variables, percentages (9 operations), math functions, trig, unit conversions (10 categories), 45+ currencies with live rates, date/time arithmetic, timezone conversion, sum/average aggregation, number format conversion, bitwise operations, note groups, and more. See the in-app help modal or the test files under `composables/calculator/__tests__/` for the full feature list with examples.
+Arithmetic in exact decimals, word operators, variables, percentages (9 operations), math functions, trig, unit conversions (12 categories) and unit arithmetic, 150+ currencies with live rates and a default currency, written dates and calendar arithmetic, timezone conversion, sum/sub/average aggregation, number format conversion, bitwise operations, note groups, and more. See the in-app help modal or the test files under `composables/calculator/__tests__/` for the full feature list with examples.
 
 ## License
 

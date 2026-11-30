@@ -19,9 +19,12 @@
             <span class="px-2 py-0.5 text-xs font-mono font-semibold rounded-md bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-400 border border-primary-200 dark:border-primary-800">sum</span>
             <span class="text-sm text-gray-600 dark:text-gray-400">Sum all numeric lines above</span>
           </div>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Sums until an empty line or header is reached. Works with operations too.</p>
+          <p class="text-xs text-gray-500 dark:text-gray-400">Adds up the lines above, back to the nearest empty line. Currencies are converted to the nearest line's currency and units to its unit; dates, percentages and earlier sums are skipped. Put the cursor on a sum to highlight the lines it used.</p>
           <HelpCodeBlock :lines="['10', '15', '25', 'sum']" />
           <HelpCodeBlock :lines="['Salary: €1457', 'Food: -€200', 'Fuel: -€100', 'sum']" />
+          <HelpCodeBlock :lines="['5 km', '500 m', 'sum']" />
+          <p class="text-xs text-gray-500 dark:text-gray-400">Only ticked or unticked checklist items:</p>
+          <HelpCodeBlock :lines="['- [x] Rent 900 eur', '- [ ] Gas 60 eur', 'sum checked']" />
         </div>
 
         <!-- sub -->
@@ -42,6 +45,13 @@
             <span class="text-sm text-gray-600 dark:text-gray-400">Average lines above</span>
           </div>
           <HelpCodeBlock :lines="['10', '20', '30', 'average']" />
+        </div>
+
+        <!-- numbers in text -->
+        <div class="space-y-3">
+          <h4 class="text-sm font-medium text-gray-900 dark:text-gray-200">Numbers in text</h4>
+          <p class="text-xs text-gray-500 dark:text-gray-400">A number at the end of a text line counts as an amount. It is shown in grey with a dotted underline, so you can see what counts. Numbers written as codes (007, #4521) don't count; to leave any other number out, put it in quotes.</p>
+          <HelpCodeBlock :lines="['Rent 900 eur', 'Food 200 eur', 'Room &quot;101&quot;', 'sum']" />
         </div>
       </div>
     </div>

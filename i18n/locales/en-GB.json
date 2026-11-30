@@ -26,11 +26,11 @@
     },
     "units": {
       "title": "Unit Conversions",
-      "desc": "Convert between different units of measurement. Supports length, weight, volume, temperature, time, area, speed, and data."
+      "desc": "Convert between different units of measurement. Supports length, weight, volume, temperature, time, area, speed, data and data rates."
     },
     "si": {
       "title": "SI Prefixes",
-      "desc": "All SI-based units support SI prefixes (kilo, mega, giga, milli, micro, nano, etc.)."
+      "desc": "Metric units come with their common prefixes: km, cm, mm, kg, g, mg, ml, KB, MB, GB and more."
     },
     "percentages": {
       "title": "Percentages",

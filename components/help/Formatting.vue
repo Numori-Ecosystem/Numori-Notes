@@ -24,7 +24,12 @@
         <div class="space-y-3">
           <h4 class="text-sm font-medium text-gray-900 dark:text-gray-200">Labels with Calculations</h4>
           <HelpCodeBlock :lines="['# Monthly Budget', '// Income and expenses', 'Price: $100 * 2', '$275 for the &quot;Model 227&quot;']" />
-          <p class="text-xs text-gray-400 dark:text-gray-500 italic">Empty lines separate sum/average calculations into groups.</p>
+          <p class="text-xs text-gray-400 dark:text-gray-500 italic">Empty lines separate sum/average calculations into groups. Quoted text is ignored.</p>
+        </div>
+        <div class="space-y-3">
+          <h4 class="text-sm font-medium text-gray-900 dark:text-gray-200">Markdown</h4>
+          <p class="text-xs text-gray-500 dark:text-gray-400">List bullets, checkboxes, quotes and bold text are ignored by the calculator; struck-through text doesn't count.</p>
+          <HelpCodeBlock :lines="['- 50', '- [x] Rent: 900', '**Total:** 950', '~~$30~~']" />
         </div>
       </div>
     </div>

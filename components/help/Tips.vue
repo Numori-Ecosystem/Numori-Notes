@@ -28,5 +28,8 @@ const tips = computed(() => [
   'Empty lines separate sum/average calculations into groups',
   'Units work with or without spaces: 100km or 100 km',
   'Use scales with currency: $2k, €3M, £1 million',
+  'Type numbers the way your number format setting shows them: 1,000.50 or 1.000,50',
+  'Numbers taken from text are shown in grey with a dotted underline; put a number in quotes to leave it out',
+  'Put the cursor on a sum to highlight the lines it added up',
 ])
 </script>
