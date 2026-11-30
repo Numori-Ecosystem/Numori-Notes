@@ -5,6 +5,8 @@ Notable changes to Numori Notes. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-11-30
+
 ### Security
 
 - **Note text can no longer run as JavaScript.** The calculator evaluated

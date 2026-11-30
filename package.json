@@ -3,7 +3,7 @@
   "type": "module",
   "main": "electron/main.js",
   "private": true,
-  "version": "0.25.0",
+  "version": "0.26.0",
   "overrides": {
     "@codemirror/state": "$@codemirror/state",
     "@codemirror/view": "$@codemirror/view"
