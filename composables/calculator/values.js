@@ -16,6 +16,14 @@ export class ValueError extends Error {
   }
 }
 
+/** A word that isn't a variable, constant or keyword: the line is likely text. */
+export class UnknownNameError extends ValueError {
+  constructor(name) {
+    super(`Unknown name "${name}"`)
+    this.name = 'UnknownNameError'
+  }
+}
+
 export const num = (v, display) =>
   display === undefined ? { k: 'num', v } : { k: 'num', v, display }
 export const pct = (v) => ({ k: 'pct', v })

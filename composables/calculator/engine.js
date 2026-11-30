@@ -10,10 +10,18 @@ import { createContext, setVariable } from './context'
 import { handleTimezoneExpression } from './datetime'
 import { evaluate, isLiteral } from './evaluate'
 import { extractTrailingNumber } from './extract'
-import { tokenize } from './lexer'
-import { parse } from './parser'
+import { LexError, tokenize } from './lexer'
+import { ParseError, parse } from './parser'
 import { D } from './decimal'
-import { date, displayValue, isFiniteValue, money, num, ValueError } from './values'
+import {
+  UnknownNameError,
+  ValueError,
+  date,
+  displayValue,
+  isFiniteValue,
+  money,
+  num,
+} from './values'
 
 // A line that is only digits and operators. If it fails to evaluate (e.g.
 // division by zero) it gets no result, rather than its last number.
@@ -69,6 +77,13 @@ const evaluateExpression = (input, env, ctx) => {
   return { value, literal: isLiteral(node) }
 }
 
+// The line didn't read as an expression: an unknown character, word order
+// that isn't an expression, or an unknown name. Such lines may be text with a
+// number in them ("Rent 900 eur"). An expression that reads fine but has no
+// value ("5 km + 3 kg", "1 / 0") gets no result instead.
+const isTextError = (error) =>
+  error instanceof LexError || error instanceof ParseError || error instanceof UnknownNameError
+
 const evaluateLine = (line, env, ctx) => {
   const input = line.input
   if (!input) return
@@ -117,7 +132,9 @@ const evaluateLine = (line, env, ctx) => {
   try {
     const result = evaluateExpression(input, env, ctx)
     applyResult(result, result.literal)
-  } catch (_error) {
+  } catch (error) {
+    if (!isTextError(error)) return
+
     // Fallback 1: strip leading text label and retry expression evaluation
     // e.g. "Arwen 900 eur + 20 eur" → evaluate "900 eur + 20 eur" = 920 EUR
     const exprMatch = input.match(/^[a-zA-Z\s]+?(?=\d)(.+)$/)

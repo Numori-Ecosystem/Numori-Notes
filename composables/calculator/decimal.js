@@ -6,7 +6,12 @@
 // binary floating point can't represent.
 import Decimal from 'decimal.js'
 
-export const D = Decimal.clone({ precision: 34, rounding: Decimal.ROUND_HALF_EVEN })
+// modulo: floored, like Excel's MOD and Python's %: -7 mod 3 = 2, 7 mod -3 = -2
+export const D = Decimal.clone({
+  precision: 34,
+  rounding: Decimal.ROUND_HALF_EVEN,
+  modulo: Decimal.ROUND_FLOOR,
+})
 
 export const ZERO = new D(0)
 export const ONE = new D(1)

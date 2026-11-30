@@ -164,7 +164,8 @@ describe('typed values', () => {
   it('converts plain numbers to a target', () => {
     // Plain numbers are in the default currency, USD unless set
     expect(show('100 in EUR')).toBe('87 EUR')
-    expect(show('5 in km')).toBe('5 km')
+    // A bare number converted to a length is in inches
+    expect(show('5 in m')).toBe('0.127 m')
   })
 })
 

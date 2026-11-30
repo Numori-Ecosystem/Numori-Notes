@@ -10,7 +10,13 @@ import { getVariable } from './context'
 import { convertCurrency } from './currency'
 import { addCalendarDays, addCalendarMonths, getDateFromKeyword, secondsBetween } from './datetime'
 import { D, HUNDRED, ONE, ZERO } from './decimal'
-import { AMOUNT_FUNCTIONS, CONSTANT_VALUES, NUMBER_FUNCTIONS, TRIG_FUNCTIONS } from './math'
+import {
+  AMOUNT_FUNCTIONS,
+  CONSTANT_VALUES,
+  NUMBER_FUNCTIONS,
+  TRIG_FUNCTIONS,
+  nthRoot,
+} from './math'
 import {
   combineDims,
   convertAmount,
@@ -20,7 +26,7 @@ import {
   powDims,
   unitSi,
 } from './units'
-import { ValueError, date, money, num, pct, qty, withAmount } from './values'
+import { UnknownNameError, ValueError, date, money, num, pct, qty, withAmount } from './values'
 import { aggregate } from './aggregation'
 
 const fail = (message) => {
@@ -113,7 +119,7 @@ class Evaluator {
       return this.ctx.previousResult
     }
     if (lower in CONSTANT_VALUES) return num(CONSTANT_VALUES[lower])
-    return fail(`Unknown name "${name}"`)
+    throw new UnknownNameError(name)
   }
 
   // ---- Units ----
@@ -299,7 +305,7 @@ class Evaluator {
     const amount = sign > 0 ? a.v.mul(b.v) : a.v.div(b.v)
     if (dimsKey(dims) === '') return num(amount.mul(si))
     const fuel = sign < 0 && a.u.cat === 'volume' && b.u.cat === 'length'
-    const derived = derivedUnit(dims, si, { fuel })
+    const derived = derivedUnit(dims, si, { fuel, operands: [a.u, b.u] })
     if (!derived) fail('These units do not combine into a known quantity')
     return qty(amount.mul(derived.scale), derived.unit)
   }
@@ -312,7 +318,9 @@ class Evaluator {
     // (5 m)^2 = 25 sq m
     if (a.k === 'qty' && b.v.isInteger() && !b.v.isZero() && a.u.cat !== 'temperature') {
       const n = b.v.toNumber()
-      const derived = derivedUnit(powDims(a.u.dims, n), unitSi(a.u, this.ctx).pow(n))
+      const derived = derivedUnit(powDims(a.u.dims, n), unitSi(a.u, this.ctx).pow(n), {
+        operands: [a.u],
+      })
       if (derived) return qty(a.v.pow(n).mul(derived.scale), derived.unit)
     }
     return fail('Cannot raise this value to a power')
@@ -375,7 +383,7 @@ class Evaluator {
     // decimal.js writes "0xff"; show "0xFF", and the sign before the prefix
     const text = int.abs()[based]()
     const shown = format === 'hex' ? `0x${text.slice(2).toUpperCase()}` : text
-    return num(v, `${int.isNegative() ? '-' : ''}${shown}`)
+    return num(v, `${int.isNegative() && !int.isZero() ? '-' : ''}${shown}`)
   }
 
   // ---- Functions ----
@@ -396,8 +404,11 @@ class Evaluator {
       return num(TRIG_FUNCTIONS[fn](radians))
     }
     const x = this.plain(arg)
-    if (fn === 'root') return num(x.pow(ONE.div(node.base)))
-    if (fn === 'logBase') return num(x.ln().div(node.base.ln()))
+    if (fn === 'root') return num(nthRoot(x, node.base))
+    if (fn === 'logBase') {
+      if (node.base.lte(0) || node.base.eq(1)) fail('A logarithm base must be positive and not 1')
+      return num(x.ln().div(node.base.ln()))
+    }
     return num(NUMBER_FUNCTIONS[fn](x))
   }
 

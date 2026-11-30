@@ -17,6 +17,7 @@
 // "and" or "e" inside a name or label text is never rewritten.
 import { getVariable } from './context'
 import { resolveCurrency } from './currency'
+import { lookupUnit } from './units'
 
 export class ParseError extends Error {
   constructor(message) {
@@ -91,6 +92,8 @@ const KEYWORDS = new Set([
 ])
 
 const MAX_DEPTH = 200
+
+const INCH = lookupUnit('inch')
 
 /**
  * Parse tokens into a syntax tree.
@@ -172,7 +175,17 @@ class Parser {
         continue
       }
       this.pos++
-      node = { t: 'convert', node, target: this.target() }
+      const target = this.target()
+      // "12 in cm": a bare number converted to a length can only mean inches
+      if (
+        w === 'in' &&
+        node.t === 'num' &&
+        target.kind === 'unit' &&
+        target.unit.cat === 'length'
+      ) {
+        node = { t: 'withUnit', node, unit: INCH, name: 'in' }
+      }
+      node = { t: 'convert', node, target }
     }
   }
 
@@ -297,9 +310,10 @@ class Parser {
       if (t.type === 'op' && t.text === '%') {
         this.pos++
         node = { t: 'percent', node }
-      } else if (t.type === 'unit') {
+      } else if (t.type === 'unit' || (node.t === 'num' && this.isInchAt(0))) {
+        const unit = t.type === 'unit' ? t.unit : INCH
         this.pos++
-        node = { t: 'withUnit', node, unit: t.unit, name: t.name }
+        node = { t: 'withUnit', node, unit, name: t.type === 'unit' ? t.name : 'in' }
         node = this.compound(node)
       } else if (t.type === 'sym') {
         this.pos++
@@ -318,24 +332,36 @@ class Parser {
     return Boolean(this.ctx.rates[resolveCurrency(text)])
   }
 
+  // "in" right after a number is inches when no conversion target follows it:
+  // "12 in", "5 ft 11 in", "5 ft 11 in in cm", but "12 in cm" is a conversion.
+  isInchAt(offset) {
+    if (!this.isWord('in', offset)) return false
+    const next = this.peek(offset + 1)
+    if (!next) return true
+    if (next.type === 'op') return next.text !== '('
+    return next.type === 'word' && ['in', 'to', 'as'].includes(next.text.toLowerCase())
+  }
+
   // "1 meter 20 cm", "5 ft 3 inches": quantities of one kind written side by side
   compound(first) {
     const parts = [first]
-    while (
-      this.peek()?.type === 'num' &&
-      this.peek(1)?.type === 'unit' &&
-      this.peek(1).unit.cat === first.unit.cat &&
-      first.unit.cat !== 'temperature'
-    ) {
-      const value = this.peek()
-      const unit = this.peek(1)
+    const cat = first.unit.cat
+    for (;;) {
+      if (this.peek()?.type !== 'num' || cat === 'temperature') break
+      const next = this.peek(1)
+      let unit
+      let name
+      if (next?.type === 'unit' && next.unit.cat === cat) {
+        unit = next.unit
+        name = next.name
+      } else if (cat === 'length' && this.isInchAt(1)) {
+        unit = INCH
+        name = 'in'
+      } else {
+        break
+      }
+      parts.push({ t: 'withUnit', node: { t: 'num', value: this.peek().value }, unit, name })
       this.pos += 2
-      parts.push({
-        t: 'withUnit',
-        node: { t: 'num', value: value.value },
-        unit: unit.unit,
-        name: unit.name,
-      })
     }
     return parts.length === 1 ? first : { t: 'compound', parts }
   }

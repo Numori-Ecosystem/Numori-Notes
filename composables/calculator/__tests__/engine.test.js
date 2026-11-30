@@ -400,7 +400,7 @@ describe('dates', () => {
   })
 
   it('a plain number cannot be added to a date', () => {
-    expect(result('today + 5', { now })).not.toMatch(/\//)
+    expect(result('today + 5', { now })).toBeNull()
   })
 })
 
@@ -531,5 +531,80 @@ describe('time zones', () => {
 
   it('times are not added up', () => {
     expect(results(['5', '2:30 pm HKT in Berlin', 'sum'])[2]).toBe('5')
+  })
+})
+
+describe('expressions without a meaning get no result', () => {
+  // These read as expressions, so the plain-text fallback must not pick a
+  // number out of them
+  it('does not fall back to a trailing number', () => {
+    expect(result('1 MB / 1 s')).toBeNull()
+    expect(result('100 km / 0 kpl')).toBeNull()
+    expect(result('20 c + 50 f')).toBeNull()
+    expect(result('5 km + 3 kg')).toBeNull()
+  })
+
+  it('text with a number still gets one', () => {
+    expect(result('Rent 900 eur')).toBe('900 EUR')
+    expect(result('apples 50')).toBe('50')
+  })
+})
+
+describe('math corrections', () => {
+  it('mod is floored, like spreadsheets', () => {
+    expect(result('-7 mod 3')).toBe('2')
+    expect(result('7 mod -3')).toBe('-2')
+    expect(result('7.5 mod 2')).toBe('1.5')
+  })
+
+  it('round sends halves away from zero', () => {
+    expect(result('round(2.5)')).toBe('3')
+    expect(result('round(-2.5)')).toBe('-3')
+    expect(result('round($3.5)')).toBe('4 USD')
+  })
+
+  it('trig is exact at multiples of 90°', () => {
+    expect(result('sin(pi)')).toBe('0')
+    expect(result('cos(pi / 2)')).toBe('0')
+    expect(result('sin(180°)')).toBe('0')
+    expect(result('tan(90°)')).toBeNull()
+  })
+
+  it('odd roots of negative numbers are real', () => {
+    expect(result('root 3 (-27)')).toBe('-3')
+    expect(result('root 5 (-32)')).toBe('-2')
+    expect(result('root 2 (-4)')).toBeNull()
+  })
+
+  it('a logarithm base must be positive and not 1', () => {
+    expect(result('log 0 (5)')).toBeNull()
+    expect(result('log 1 (5)')).toBeNull()
+  })
+
+  it('formats zero without a sign', () => {
+    expect(result('-0.4 in hex')).toBe('0x0')
+  })
+})
+
+describe('inches written as "in"', () => {
+  it('reads "in" after a number as inches when no target follows', () => {
+    expect(result('12 in')).toBe('12 in')
+    expect(result('5 ft 11 in in cm')).toBe('180.34 cm')
+    expect(result('12 in + 1 ft')).toBe('24 in')
+  })
+
+  it('a bare number converted to a length is in inches', () => {
+    expect(result('12 in cm')).toBe('30.48 cm')
+    expect(result('1 ft in inches')).toBe('12 inches')
+    expect(result('5 in kg')).toBe('5 kg')
+  })
+})
+
+describe('derived units use the units written', () => {
+  it('prefers the parts of the operands', () => {
+    expect(result('60 km/h * 30 min')).toBe('30 km')
+    expect(result('100 km / 50 km/h')).toBe('2 h')
+    expect(result('10 mph * 2 h')).toBe('20 mi')
+    expect(result('(3 ft)^2')).toBe('9 sq ft')
   })
 })

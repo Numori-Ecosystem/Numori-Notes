@@ -181,6 +181,45 @@ const PREFERRED = {
 }
 
 // Factors are exact decimals, so a match only needs to absorb rounding in the last digits
+// The simple units a compound unit is made of, so results can be shown in
+// units the note already uses: 60 km/h × 30 min = 30 km, not 30000 m.
+const COMPONENTS = {
+  'km/h': ['km', 'h'],
+  kph: ['km', 'h'],
+  mph: ['mi', 'h'],
+  'mi/h': ['mi', 'h'],
+  'm/s': ['m', 's'],
+  mps: ['m', 's'],
+  'ft/s': ['ft', 's'],
+  fps: ['ft', 's'],
+  kpl: ['km', 'l'],
+  kmpl: ['km', 'l'],
+  'km per litre': ['km', 'l'],
+  'km per liter': ['km', 'l'],
+  mpg: ['mi', 'gal'],
+  'miles per gallon': ['mi', 'gal'],
+  mpl: ['mi', 'l'],
+  'miles per litre': ['mi', 'l'],
+  'miles per liter': ['mi', 'l'],
+  kpg: ['km', 'gal'],
+  'km per gallon': ['km', 'gal'],
+  mpg_uk: ['mi', 'uk gal'],
+  'miles per uk gallon': ['mi', 'uk gal'],
+  kpg_uk: ['km', 'uk gal'],
+  'km per uk gallon': ['km', 'uk gal'],
+  'l/100km': ['l', 'km'],
+  'litres per 100km': ['l', 'km'],
+  'liters per 100km': ['l', 'km'],
+}
+
+/** The unit itself and the simple units it is made of ("sq ft" → ft). */
+const componentsOf = (unit) => {
+  const key = unit.key.toLowerCase()
+  const names = COMPONENTS[key] ?? []
+  const base = key.match(/^(?:sq|square|cu|cubic) (.+)$/)?.[1]
+  return [unit, ...[...names, ...(base ? [base] : [])].map(lookupUnit).filter(Boolean)]
+}
+
 const close = (a, b) => a.minus(b).abs().lte(D.max(a.abs(), b.abs()).mul('1e-30'))
 
 /**
@@ -189,15 +228,23 @@ const close = (a, b) => a.minus(b).abs().lte(D.max(a.abs(), b.abs()).mul('1e-30'
  * null if the dimensions don't correspond to a known kind of quantity.
  *
  * @param {object} dims
- * @param {number} si
- * @param {{ fuel?: boolean }} [hint] fuel: the result is volume ÷ distance (l/100km), not an area
+ * @param {Decimal} si
+ * @param {{ fuel?: boolean, operands?: object[] }} [hint]
+ *   fuel: the result is volume ÷ distance (l/100km), not an area;
+ *   operands: the units combined, whose parts are preferred for display
  */
 export const derivedUnit = (dims, si, hint = {}) => {
   const key = dimsKey(dims)
   const cat = hint.fuel && key === 'L2' ? 'per100' : CATEGORY_BY_DIMS.get(key)
   if (!cat || cat === 'temperature') return null
+  const resultCat = cat === 'per100' ? 'fueleconomy' : cat
+  const parts = (hint.operands ?? []).flatMap(componentsOf)
   const candidates = PREFERRED[cat].map(lookupUnit)
-  const match = candidates.find((u) => close(u.si, si))
-  if (match) return { unit: match, scale: ONE }
+  // A unit with exactly this factor; then one the operands use; then the base
+  const match =
+    [...parts, ...candidates].find(
+      (u) => u.cat === resultCat && sameDims(u.dims, dims) && close(u.si, si),
+    ) ?? parts.find((u) => u.cat === resultCat && sameDims(u.dims, dims))
+  if (match) return { unit: match, scale: si.div(match.si) }
   return { unit: candidates[0], scale: si.div(candidates[0].si) }
 }
