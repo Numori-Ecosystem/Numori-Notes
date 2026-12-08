@@ -7,7 +7,7 @@
         <UiListMenuItem icon="mdi:cursor-text" :select-ref="selectCursorStyle">
           Cursor Style
           <template #suffix>
-            <UiSelect ref="selectCursorStyle" :model-value="preferences.editorCursorStyle" :options="[{ value: 'line', label: 'Line' }, { value: 'line-thin', label: 'Line (thin)' }]" @update:model-value="preferences.editorCursorStyle = $event; onSettingChange()" />
+            <UiSelect ref="selectCursorStyle" aria-label="Cursor Style" :model-value="preferences.editorCursorStyle" :options="[{ value: 'line', label: 'Line' }, { value: 'line-thin', label: 'Line (thin)' }]" @update:model-value="preferences.editorCursorStyle = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
       </UiListMenu>

@@ -16,7 +16,7 @@
         <UiListMenuItem icon="mdi:update" hint="How often to check for new versions" :select-ref="selectUpdateInterval">
           Check Interval
           <template #suffix>
-            <UiSelect ref="selectUpdateInterval" :model-value="preferences.updateCheckInterval" :options="updateIntervalOptions" @update:model-value="preferences.updateCheckInterval = $event; onSettingChange()" />
+            <UiSelect ref="selectUpdateInterval" aria-label="Check Interval" :model-value="preferences.updateCheckInterval" :options="updateIntervalOptions" @update:model-value="preferences.updateCheckInterval = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
       </UiListMenu>
@@ -24,7 +24,7 @@
         <UiListMenuItem icon="mdi:account-circle-outline" hint="Place the user avatar dropdown on the left or right side of the header" :select-ref="selectAvatarPosition">
           Position
           <template #suffix>
-            <UiSelect ref="selectAvatarPosition" :model-value="preferences.avatarPosition || 'right'" :options="avatarPositionOptions" @update:model-value="preferences.avatarPosition = $event; onSettingChange()" />
+            <UiSelect ref="selectAvatarPosition" aria-label="Avatar position" :model-value="preferences.avatarPosition || 'right'" :options="avatarPositionOptions" @update:model-value="preferences.avatarPosition = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
       </UiListMenu>
@@ -32,7 +32,7 @@
         <UiListMenuItem icon="mdi:swap-horizontal" hint="Place window controls on the left or right side" :select-ref="selectWindowPosition">
           Position
           <template #suffix>
-            <UiSelect ref="selectWindowPosition" :model-value="preferences.windowControlPosition || 'left'" :options="windowPositionOptions" @update:model-value="preferences.windowControlPosition = $event; onSettingChange()" />
+            <UiSelect ref="selectWindowPosition" aria-label="Window controls position" :model-value="preferences.windowControlPosition || 'left'" :options="windowPositionOptions" @update:model-value="preferences.windowControlPosition = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:close-circle" hint="Show the close button in the title bar" :toggle="preferences.windowControlClose !== false" @update:toggle="preferences.windowControlClose = $event; onSettingChange()">

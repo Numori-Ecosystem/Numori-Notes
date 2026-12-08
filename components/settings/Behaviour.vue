@@ -7,7 +7,7 @@
         <UiListMenuItem icon="mdi:code-brackets" :select-ref="selectAutoCloseBrackets">
           Auto-close Brackets
           <template #suffix>
-            <UiSelect ref="selectAutoCloseBrackets" :model-value="preferences.editorAutoClosingBrackets" :options="[{ value: 'always', label: 'Always' }, { value: 'never', label: 'Never' }]" @update:model-value="preferences.editorAutoClosingBrackets = $event; onSettingChange()" />
+            <UiSelect ref="selectAutoCloseBrackets" aria-label="Auto-close Brackets" :model-value="preferences.editorAutoClosingBrackets" :options="[{ value: 'always', label: 'Always' }, { value: 'never', label: 'Never' }]" @update:model-value="preferences.editorAutoClosingBrackets = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:keyboard-tab">

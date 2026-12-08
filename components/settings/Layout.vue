@@ -7,13 +7,13 @@
         <UiListMenuItem icon="mdi:format-list-numbered" :select-ref="selectLineNumbers">
           Line Numbers
           <template #suffix>
-            <UiSelect ref="selectLineNumbers" :model-value="preferences.editorLineNumbers" :options="lineNumberOptions" @update:model-value="preferences.editorLineNumbers = $event; onSettingChange()" />
+            <UiSelect ref="selectLineNumbers" aria-label="Line Numbers" :model-value="preferences.editorLineNumbers" :options="lineNumberOptions" @update:model-value="preferences.editorLineNumbers = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:format-color-highlight" :select-ref="selectLineHighlight">
           Line Highlight
           <template #suffix>
-            <UiSelect ref="selectLineHighlight" :model-value="preferences.editorRenderLineHighlight" :options="lineHighlightOptions" @update:model-value="preferences.editorRenderLineHighlight = $event; onSettingChange()" />
+            <UiSelect ref="selectLineHighlight" aria-label="Line Highlight" :model-value="preferences.editorRenderLineHighlight" :options="lineHighlightOptions" @update:model-value="preferences.editorRenderLineHighlight = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
       </UiListMenu>

@@ -2,21 +2,26 @@
   <div class="flex flex-wrap items-center gap-1 sm:flex-nowrap">
     <!-- View toggles -->
     <div class="flex items-center gap-1 w-full sm:w-auto justify-between sm:justify-start">
-      <UiButtonsGroup
-        :model-value="renderMarkdown"
+      <!-- UiSegmented takes string or number values, so the boolean maps to names -->
+      <UiSegmented
+        :model-value="renderMarkdown ? 'markdown' : 'raw'"
+        variant="ghost"
+        shape="round"
         size="sm"
-        icon-class="w-4.5 h-4.5"
+        aria-label="Note view"
         :options="[
-          { value: true, icon: 'mdi:language-markdown', title: 'Render Markdown' },
-          { value: false, icon: 'mdi:format-text', title: 'Raw text' },
+          { value: 'markdown', icon: 'mdi:language-markdown', title: 'Render Markdown' },
+          { value: 'raw', icon: 'mdi:format-text', title: 'Raw text' },
         ]"
-        @update:model-value="$emit('update:renderMarkdown', $event)"
+        @update:model-value="$emit('update:renderMarkdown', $event === 'markdown')"
       />
 
-      <UiButtonsGroup
+      <UiSegmented
         :model-value="resultsPosition"
+        variant="ghost"
+        shape="round"
         size="sm"
-        icon-class="w-4.5 h-4.5"
+        aria-label="Results position"
         :options="[
           { value: 'left', icon: 'mdi:dock-left', title: 'Results on left' },
           { value: 'off', icon: 'mdi:eye-off-outline', title: 'Results off' },

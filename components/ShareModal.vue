@@ -83,6 +83,7 @@
           <UiSelect
             v-if="manageExpires"
             v-model="manageExpiresDays"
+            aria-label="Expires after"
             :options="[
               { value: 1, label: '1 day' },
               { value: 7, label: '7 days' },
@@ -191,6 +192,7 @@
                     {{ m.name || m.email }}
                   </span>
                   <UiSelect
+                    :aria-label="`Role for ${m.name || m.email}`"
                     :model-value="m.role"
                     class="w-24"
                     :options="[
@@ -483,6 +485,7 @@
           <UiSelect
             v-if="preExpires"
             v-model="preExpiresDays"
+            aria-label="Expires after"
             :options="[
               { value: 1, label: '1 day' },
               { value: 7, label: '7 days' },

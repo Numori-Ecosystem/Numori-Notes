@@ -24,7 +24,7 @@
         <UiListMenuItem icon="mdi:translate" :select-ref="selectLocale">
           Display Language
           <template #suffix>
-            <UiSelect ref="selectLocale" :model-value="currentLocaleCode" searchable
+            <UiSelect ref="selectLocale" aria-label="Display Language" :model-value="currentLocaleCode" searchable
               :options="availableLocales.map((l) => ({ value: l.code, label: getLanguageEmoji(l.code) + ' ' + l.name }))"
               @update:model-value="changeLocale($event)" />
           </template>
@@ -33,40 +33,40 @@
       <UiListMenu label="Currency" preset="settings" class="mt-5">
         <UiListMenuItem icon="mdi:cash-multiple" :select-ref="selectCurrency">
           Default Currency
-          <template #suffix><UiSelect ref="selectCurrency" :model-value="preferences.currency" searchable :options="currencyOptions" @update:model-value="preferences.currency = $event; onSettingChange()" /></template>
+          <template #suffix><UiSelect ref="selectCurrency" aria-label="Default Currency" :model-value="preferences.currency" searchable :options="currencyOptions" @update:model-value="preferences.currency = $event; onSettingChange()" /></template>
         </UiListMenuItem>
         <p class="px-4 pb-3 text-xs text-gray-400 dark:text-gray-500">Numbers without a currency are read as this one when converted, e.g. "100 in EUR"</p>
       </UiListMenu>
       <UiListMenu label="Units" preset="settings" class="mt-5">
         <UiListMenuItem icon="mdi:cup-water" :select-ref="selectVolume">
           Volume
-          <template #suffix><UiSelect ref="selectVolume" :model-value="preferences.volume" :options="volumeOptions" @update:model-value="preferences.volume = $event; onSettingChange()" /></template>
+          <template #suffix><UiSelect ref="selectVolume" aria-label="Volume" :model-value="preferences.volume" :options="volumeOptions" @update:model-value="preferences.volume = $event; onSettingChange()" /></template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:gas-station-outline" :select-ref="selectFuelEconomy">
           Fuel Economy
-          <template #suffix><UiSelect ref="selectFuelEconomy" :model-value="preferences.fuelEconomy" :options="fuelEconomyOptions" @update:model-value="preferences.fuelEconomy = $event; onSettingChange()" /></template>
+          <template #suffix><UiSelect ref="selectFuelEconomy" aria-label="Fuel Economy" :model-value="preferences.fuelEconomy" :options="fuelEconomyOptions" @update:model-value="preferences.fuelEconomy = $event; onSettingChange()" /></template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:map-marker-distance" :select-ref="selectDistance">
           Distance
-          <template #suffix><UiSelect ref="selectDistance" :model-value="preferences.distance" :options="[{ value: 'km', label: 'Kilometres' }, { value: 'miles', label: 'Miles' }]" @update:model-value="preferences.distance = $event; onSettingChange()" /></template>
+          <template #suffix><UiSelect ref="selectDistance" aria-label="Distance" :model-value="preferences.distance" :options="[{ value: 'km', label: 'Kilometres' }, { value: 'miles', label: 'Miles' }]" @update:model-value="preferences.distance = $event; onSettingChange()" /></template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:thermometer" :select-ref="selectTemperature">
           Temperature
-          <template #suffix><UiSelect ref="selectTemperature" :model-value="preferences.temperature" :options="[{ value: 'celsius', label: 'Celsius (°C)' }, { value: 'fahrenheit', label: 'Fahrenheit (°F)' }, { value: 'kelvin', label: 'Kelvin (K)' }]" @update:model-value="preferences.temperature = $event; onSettingChange()" /></template>
+          <template #suffix><UiSelect ref="selectTemperature" aria-label="Temperature" :model-value="preferences.temperature" :options="[{ value: 'celsius', label: 'Celsius (°C)' }, { value: 'fahrenheit', label: 'Fahrenheit (°F)' }, { value: 'kelvin', label: 'Kelvin (K)' }]" @update:model-value="preferences.temperature = $event; onSettingChange()" /></template>
         </UiListMenuItem>
       </UiListMenu>
       <UiListMenu label="Formats" preset="settings" class="mt-5">
         <UiListMenuItem icon="mdi:calendar-outline" :select-ref="selectDateFormat">
           Date Format
-          <template #suffix><UiSelect ref="selectDateFormat" :model-value="preferences.dateFormat" :options="dateFormatOptions" @update:model-value="preferences.dateFormat = $event; onSettingChange()" /></template>
+          <template #suffix><UiSelect ref="selectDateFormat" aria-label="Date Format" :model-value="preferences.dateFormat" :options="dateFormatOptions" @update:model-value="preferences.dateFormat = $event; onSettingChange()" /></template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:clock-outline" :select-ref="selectTimeFormat">
           Time Format
-          <template #suffix><UiSelect ref="selectTimeFormat" :model-value="preferences.timeFormat" :options="[{ value: '12h', label: '12-hour (3:30 PM)' }, { value: '24h', label: '24-hour (15:30)' }]" @update:model-value="preferences.timeFormat = $event; onSettingChange()" /></template>
+          <template #suffix><UiSelect ref="selectTimeFormat" aria-label="Time Format" :model-value="preferences.timeFormat" :options="[{ value: '12h', label: '12-hour (3:30 PM)' }, { value: '24h', label: '24-hour (15:30)' }]" @update:model-value="preferences.timeFormat = $event; onSettingChange()" /></template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:numeric" :select-ref="selectNumberFormat">
           Number Format
-          <template #suffix><UiSelect ref="selectNumberFormat" :model-value="preferences.numberFormat" :options="numberFormatOptions" @update:model-value="preferences.numberFormat = $event; onSettingChange()" /></template>
+          <template #suffix><UiSelect ref="selectNumberFormat" aria-label="Number Format" :model-value="preferences.numberFormat" :options="numberFormatOptions" @update:model-value="preferences.numberFormat = $event; onSettingChange()" /></template>
         </UiListMenuItem>
       </UiListMenu>
     </div>

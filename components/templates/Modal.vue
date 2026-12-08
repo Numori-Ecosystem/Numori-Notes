@@ -302,7 +302,6 @@ const closeModal = () => {
   emit('close')
 }
 
-const handleEscape = (e) => { if (e.key === 'Escape' && props.isOpen) closeModal() }
 
 // ── Back-button interception (Capacitor) ──
 const { register: registerBack, unregister: unregisterBack } = useBackButton()
@@ -326,11 +325,9 @@ watch(() => props.isOpen, (open) => {
 onMounted(() => {
   checkMobile()
   window.addEventListener('resize', checkMobile)
-  document.addEventListener('keydown', handleEscape)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleEscape)
   window.removeEventListener('resize', checkMobile)
   if (backHandlerId !== null) { unregisterBack(backHandlerId); backHandlerId = null }
 })

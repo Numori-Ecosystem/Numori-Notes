@@ -14,9 +14,11 @@
       <!-- ═══ Login / Register ═══ -->
       <template v-if="step === 'auth'">
         <!-- Tab switcher -->
-        <UiButtonsGroup
-          variant="tabs"
+        <UiSegmented
+          block
+          size="sm"
           class="mb-4"
+          aria-label="Account"
           :model-value="mode"
           :options="[
             { value: 'login', label: 'Sign In' },

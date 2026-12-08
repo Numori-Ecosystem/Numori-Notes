@@ -7,13 +7,13 @@
         <UiListMenuItem icon="mdi:decimal" :select-ref="selectPrecisionMode">
           Precision Mode
           <template #suffix>
-            <UiSelect ref="selectPrecisionMode" :model-value="preferences.precisionMode" :options="precisionModeOptions" @update:model-value="preferences.precisionMode = $event; onSettingChange()" />
+            <UiSelect ref="selectPrecisionMode" aria-label="Precision Mode" :model-value="preferences.precisionMode" :options="precisionModeOptions" @update:model-value="preferences.precisionMode = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
         <UiListMenuItem v-if="preferences.precisionMode !== 'auto'" icon="mdi:decimal-decrease" :select-ref="selectRoundingMode">
           Rounding Mode
           <template #suffix>
-            <UiSelect ref="selectRoundingMode" :model-value="preferences.roundingMode" :options="[{ value: 'round', label: 'Round' }, { value: 'truncate', label: 'Truncate' }]" @update:model-value="preferences.roundingMode = $event; onSettingChange()" />
+            <UiSelect ref="selectRoundingMode" aria-label="Rounding Mode" :model-value="preferences.roundingMode" :options="[{ value: 'round', label: 'Round' }, { value: 'truncate', label: 'Truncate' }]" @update:model-value="preferences.roundingMode = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
         <div v-if="preferences.precisionMode === 'decimals'" class="px-4 py-3 border-t border-gray-100 dark:border-gray-700/40">
@@ -45,7 +45,7 @@
         <UiListMenuItem v-if="preferences.autoCopyResult" icon="mdi:animation-outline" :select-ref="selectCopyAnimation">
           Copy Animation
           <template #suffix>
-            <UiSelect ref="selectCopyAnimation" :model-value="preferences.copyAnimationStyle" :options="copyAnimationOptions" @update:model-value="preferences.copyAnimationStyle = $event; onSettingChange()" />
+            <UiSelect ref="selectCopyAnimation" aria-label="Copy Animation" :model-value="preferences.copyAnimationStyle" :options="copyAnimationOptions" @update:model-value="preferences.copyAnimationStyle = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
       </UiListMenu>

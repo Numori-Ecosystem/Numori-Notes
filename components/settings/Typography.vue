@@ -7,7 +7,7 @@
         <UiListMenuItem icon="mdi:format-font" hint="Custom fonts must be installed on your system" :select-ref="selectFontFamily">
           Font Family
           <template #suffix>
-            <UiSelect ref="selectFontFamily" :model-value="preferences.editorFontFamily" :options="fontFamilyOptions" @update:model-value="preferences.editorFontFamily = $event; onSettingChange()" />
+            <UiSelect ref="selectFontFamily" aria-label="Font Family" :model-value="preferences.editorFontFamily" :options="fontFamilyOptions" @update:model-value="preferences.editorFontFamily = $event; onSettingChange()" />
           </template>
         </UiListMenuItem>
         <UiListMenuItem icon="mdi:format-letter-matches" hint="Enable ligatures for supported fonts (e.g. Fira Code)" :toggle="preferences.editorLigatures" @update:toggle="preferences.editorLigatures = $event; onSettingChange()">

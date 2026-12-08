@@ -251,6 +251,7 @@
               >Language</label
             >
             <UiSelect
+              aria-label="Language"
               :model-value="currentLocaleCode"
               searchable
               :options="

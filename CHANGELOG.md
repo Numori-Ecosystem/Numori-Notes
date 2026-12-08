@@ -20,6 +20,19 @@ Notable changes to Numori Notes. The format follows
 - Disconnecting peers when a share's access changes now authenticates with a
   per-app API key, `CRDT_API_KEY`, created in the numori-crdt admin UI.
   `CRDT_ADMIN_SECRET` is no longer read.
+- **Numori UI 0.7.3** (from 0.3.0). Modals are accessible dialogs: focus
+  moves in and stays in, and Escape closes the top one. Form labels reach
+  their controls, selects work from the keyboard, toggle rows are one
+  switch, and secondary text meets 4.5:1.
+  - The settings, help and templates modals no longer listen for Escape
+    themselves, so an Escape that closes a confirmation over one of them
+    leaves it open.
+  - The sign-in tabs, the sidebar's Notes / Archive / Bin switcher and the
+    shared note's view toggles use `UiSegmented`, which replaced
+    `UiButtonsGroup`.
+  - Every select has an accessible name. A settings row no longer takes
+    keyboard focus itself; Tab goes to its select, which is named after the
+    row.
 
 ## [0.27.0] - 2026-11-30
 

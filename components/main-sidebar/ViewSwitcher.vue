@@ -2,9 +2,11 @@
   <div
     class="shrink-0 border-t border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900 px-3 py-2"
   >
-    <UiButtonsGroup
+    <UiSegmented
       :model-value="sidebarView"
-      variant="tabs"
+      block
+      size="sm"
+      aria-label="Sidebar view"
       :options="sidebarViewOptions"
       @update:model-value="$emit('update:sidebar-view', $event)"
     />

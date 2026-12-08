@@ -7,7 +7,7 @@
         <UiListMenuItem icon="mdi:timer-outline" hint="How long you stay logged in. Changes apply on next login." :select-ref="selectSessionDuration">
           Session Duration
           <template #suffix>
-            <UiSelect ref="selectSessionDuration" :model-value="sessionDuration" :disabled="savingSessionDuration" :block="false" size="sm"
+            <UiSelect ref="selectSessionDuration" aria-label="Session Duration" :model-value="sessionDuration" :disabled="savingSessionDuration" :block="false" size="sm"
               :options="[{ value: 3600, label: '1 hour' },{ value: 86400, label: '1 day' },{ value: 604800, label: '7 days' },{ value: 2592000, label: '30 days' }]"
               @update:model-value="sessionDuration = $event; saveSessionDuration()" />
           </template>
@@ -23,7 +23,7 @@
         <template v-if="draft.enabled">
           <UiListMenuItem icon="mdi:key-outline" :select-ref="selectLockMethod">
             Lock Method
-            <template #suffix><UiSelect ref="selectLockMethod" :model-value="draft.method" :block="false" size="sm" :options="appLockMethodOptions" @update:model-value="onDraftMethodChange" /></template>
+            <template #suffix><UiSelect ref="selectLockMethod" aria-label="Lock Method" :model-value="draft.method" :block="false" size="sm" :options="appLockMethodOptions" @update:model-value="onDraftMethodChange" /></template>
           </UiListMenuItem>
           <UiAlert v-if="showBiometricsChangeWarning" color="amber" icon="mdi:cellphone-remove" bordered size="md" class="my-2">
             <p class="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
@@ -61,7 +61,7 @@
             </Transition>
             <UiListMenuItem icon="mdi:key-variant" :select-ref="selectBiometricsFallback">
               Biometrics Fallback
-              <template #suffix><UiSelect ref="selectBiometricsFallback" v-model="draft.biometricsFallback" :block="false" size="sm" :options="[{ value: 'pin', label: 'PIN' },{ value: 'password', label: 'Password' }]" /></template>
+              <template #suffix><UiSelect ref="selectBiometricsFallback" v-model="draft.biometricsFallback" aria-label="Biometrics Fallback" :block="false" size="sm" :options="[{ value: 'pin', label: 'PIN' },{ value: 'password', label: 'Password' }]" /></template>
             </UiListMenuItem>
           </div>
           <UiAlert v-if="draft.method === 'biometrics' && biometricError" color="amber" icon="mdi:fingerprint-off" bordered size="md" class="my-2">
@@ -69,7 +69,7 @@
           </UiAlert>
           <UiListMenuItem icon="mdi:timer-sand" :select-ref="selectLockAfter">
             Lock After
-            <template #suffix><UiSelect ref="selectLockAfter" v-model="draft.timeout" :block="false" size="sm" :options="[{ value: 0, label: 'Manual only' },{ value: 60, label: '1 minute' },{ value: 300, label: '5 minutes' },{ value: 900, label: '15 minutes' },{ value: 1800, label: '30 minutes' }]" /></template>
+            <template #suffix><UiSelect ref="selectLockAfter" v-model="draft.timeout" aria-label="Lock After" :block="false" size="sm" :options="[{ value: 0, label: 'Manual only' },{ value: 60, label: '1 minute' },{ value: 300, label: '5 minutes' },{ value: 900, label: '15 minutes' },{ value: 1800, label: '30 minutes' }]" /></template>
           </UiListMenuItem>
           <div class="flex gap-2 px-4 py-3">
             <UiButton variant="outline" color="gray" class="flex-1" size="sm" :disabled="!draftHasChanges" @click="resetDraft">Cancel</UiButton>

@@ -78,6 +78,7 @@
       >
         <div v-if="showFilters" class="rounded-lg bg-white dark:bg-gray-800 p-2.5 space-y-2 shadow-xs">
           <UiSelect
+            aria-label="Modified"
             :model-value="filters.dateRange"
             size="xs"
             :options="[

@@ -321,7 +321,6 @@ const closeModal = () => {
   emit('close')
 }
 
-const handleEscape = (e) => { if (e.key === 'Escape' && props.isOpen) closeModal() }
 
 // ── Back-button interception (Capacitor) ──
 // Higher priority than UiModal's generic close handler so we can navigate back within sections first.
@@ -350,11 +349,9 @@ watch(() => props.isOpen, (open) => {
 
 onMounted(() => {
   checkMobile(); window.addEventListener('resize', checkMobile)
-  document.addEventListener('keydown', handleEscape)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleEscape)
   window.removeEventListener('resize', checkMobile)
   if (backHandlerId !== null) { unregisterBack(backHandlerId); backHandlerId = null }
 })

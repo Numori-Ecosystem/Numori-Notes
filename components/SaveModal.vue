@@ -27,6 +27,7 @@
         </p>
         <UiSelect
           v-model="selectedFormat"
+          aria-label="Format"
           :options="formats"
           placeholder="Choose format…"
           size="md"
