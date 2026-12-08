@@ -21,6 +21,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 
+import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 
 import java.util.Arrays;
@@ -77,6 +78,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
         buildToolbar();
         setupKeyboardListener();
         handleFileIntent(getIntent());

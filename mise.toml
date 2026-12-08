@@ -1,5 +1,5 @@
 [tools]
-node = "24.18.1"
+node = "26.14.0"
 java = "openjdk-21"
 
 # System packages required for `npm run build:electron` (not managed by mise):

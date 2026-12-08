@@ -36,7 +36,7 @@ here.
 
 ## Prerequisites
 
-- Node.js 24.18.1 (pinned in `mise.toml` — use [mise](https://mise.jdx.dev/) or nvm)
+- Node.js 26.14.0 (pinned in `mise.toml` — use [mise](https://mise.jdx.dev/) or nvm)
 - npm
 
 ## Getting started

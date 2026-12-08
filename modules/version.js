@@ -93,8 +93,8 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Static assets (_nuxt/, _fonts/, icons): cache-first
-  if (url.pathname.startsWith('/_nuxt/') || url.pathname.startsWith('/_fonts/') || url.pathname.match(/\\\\.(svg|png|ico|woff2?)$/)) {
+  // Static assets (_nuxt/ incl. @nuxt/fonts' _nuxt/fonts/, icons): cache-first
+  if (url.pathname.startsWith('/_nuxt/') || url.pathname.match(/\\\\.(svg|png|ico|woff2?)$/)) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached
